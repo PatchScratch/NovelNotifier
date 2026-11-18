@@ -55,6 +55,20 @@ object TtsEngine {
     private val generating = AtomicBoolean(false)
     private var speakJob: Job? = null
 
+    // Output volume for the AudioTrack (Kokoro + cloud PCM). Applied to the
+    // live track immediately and to every new track on creation — the track
+    // is rebuilt per sample-rate change.
+    @Volatile private var outputVolume = 1.0f
+
+    fun setVolume(v: Float) {
+        outputVolume = v.coerceIn(0f, 1f)
+        try { audioTrack?.setVolume(outputVolume) } catch (_: Exception) {}
+    }
+
+    private fun applyVolume() {
+        try { audioTrack?.setVolume(outputVolume) } catch (_: Exception) {}
+    }
+
     /** Model root inside filesDir. */
     fun modelDir(context: Context): File =
         context.filesDir.resolve(MODEL_DIR_NAME)
@@ -319,6 +333,7 @@ object TtsEngine {
             AudioTrack.MODE_STREAM,
             AudioManager.AUDIO_SESSION_ID_GENERATE
         )
+        applyVolume()
         audioTrack?.play()
     }
 
@@ -355,6 +370,7 @@ object TtsEngine {
             AudioTrack.MODE_STREAM,
             AudioManager.AUDIO_SESSION_ID_GENERATE
         )
+        applyVolume()
         audioTrack?.play()
     }
 

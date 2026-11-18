@@ -84,7 +84,7 @@ object TtsMedia {
                 if (playing) PlaybackStateCompat.STATE_PLAYING
                 else if (paused) PlaybackStateCompat.STATE_PAUSED
                 else PlaybackStateCompat.STATE_STOPPED,
-                st.paragraph.coerceAtLeast(0).toLong(),
+                st.chunk.coerceAtLeast(0).toLong(),
                 st.speed
             )
             .build()
@@ -92,7 +92,7 @@ object TtsMedia {
         sess.setMetadata(
             MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, TtsController.nowPlayingTitle.ifBlank { "Read aloud" })
-                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, st.total.toLong().coerceAtLeast(1))
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, st.chunkTotal.toLong().coerceAtLeast(1))
                 .build()
         )
 
@@ -119,7 +119,7 @@ object TtsMedia {
             .setContentTitle(TtsController.nowPlayingTitle.ifBlank { "Read aloud" })
             .setContentText(
                 (if (playing) "Playing " else "Paused ") +
-                    (if (st.total > 0) "${st.paragraph + 1} / ${st.total}" else "")
+                    (if (st.chunkTotal > 0) "${st.chunk + 1} / ${st.chunkTotal}" else "")
             )
             .setOngoing(playing)
             .setSilent(true)

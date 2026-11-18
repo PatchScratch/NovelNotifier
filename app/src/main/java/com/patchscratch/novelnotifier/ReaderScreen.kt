@@ -1,11 +1,17 @@
 package com.patchscratch.novelnotifier
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
+import androidx.compose.material.icons.automirrored.rounded.NavigateNext
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 
 import android.content.Intent
@@ -196,7 +202,12 @@ fun ReaderScreen(
     val context = LocalContext.current
     val prefs = context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE)
     val scope = rememberCoroutineScope()
-    var index by remember(target) { mutableIntStateOf(target.startIndex.coerceIn(0, target.chapters.lastIndex)) }
+    var index by remember(target) {
+        // Empty chapter lists must not crash composition (live 2026-11-18:
+        // an SD-card swap killed every SAF read → chapter titles resolved
+        // empty → coerceIn(0, -1) threw and the reader hard-crashed).
+        mutableIntStateOf(target.startIndex.coerceIn(0, maxOf(0, target.chapters.lastIndex)))
+    }
     // Manual chapter-list control (Wayne, 2026-10-20): a per-series site ToC
     // harvested from the WebView can replace the NU list, with a submenu to
     // refresh either side and toggle the active source. Persisted in
@@ -321,6 +332,13 @@ fun ReaderScreen(
     // list follows the reader's layout choice (JP+EN / JP / EN).
     val ttsState by TtsController.state.collectAsState()
     val speakingPara = ttsState.paragraph
+    // v3.4 Moon+-style TTS panel state: the hamburger sheet, its sub-dialogs
+    // (chars filters, sleep end-behavior), and the confirm-before-speak gate.
+    var showTtsSheet by remember { mutableStateOf(false) }
+    var showTtsFilters by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var showSleepEndDialog by remember { mutableStateOf(false) }
+    var showSpeakConfirm by remember { mutableStateOf(false) }
 
     // Layout as reactive state — the ⋮ menu AND paragraph rendering both
     // observe this (reading SharedPreferences directly never triggers
@@ -356,7 +374,21 @@ fun ReaderScreen(
         }
     }
     var wordHit by remember(target) { mutableStateOf<JaDict.WordHit?>(null) }
-    val chapter = chapters.getOrNull(index) ?: return
+    val chapter = chapters.getOrNull(index) ?: run {
+        // Empty chapter list (storage access lost / unparseable epub): say
+        // so instead of a silent black screen — the reader must never die
+        // on data it cannot read (SD-card swap, live 2026-11-18).
+        Column(modifier = Modifier.fillMaxSize().screenInsets()) {
+            TextButton(onClick = onBack) { Text("‹ " + t("Back", "戻る")) }
+            EmptyState(
+                message = t(
+                    "No readable chapters for this book. If files live on an SD card, it may have been replaced — re-link the folder from the library drawer.",
+                    "読み取れる章がありません。SDカード上のファイルの場合、カードが交換された可能性があります — ライブラリの引き出しからフォルダを再リンクしてください。"
+                )
+            )
+        }
+        return
+    }
     // v3.1 paged mode (Readium navigator) — local-library ePubs only.
     var pagedPub by remember(target) {
         mutableStateOf<org.readium.r2.shared.publication.Publication?>(null)
@@ -1347,7 +1379,12 @@ fun ReaderScreen(
                                 TtsController.resume(context)
                             }
                             else -> {
-                                startSpeaking()
+                                // Moon+ "show confirmation before speak".
+                                if (prefs.getBoolean("tts_confirm_speak", false)) {
+                                    showSpeakConfirm = true
+                                } else {
+                                    startSpeaking()
+                                }
                             }
                         }
                     }
@@ -2271,7 +2308,9 @@ fun ReaderScreen(
                 }
             }
 
-            // TTS control bar — Voice Aloud / Moon+ Reader style.
+            // TTS control bar — Moon+ Reader control surface (v3.4):
+            // volume / tone / speed sliders, sentence + page navigation,
+            // system TTS settings cog, and the hamburger settings sheet.
             if (ttsState.state in listOf(TtsController.State.PLAYING, TtsController.State.PAUSED)) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -2279,130 +2318,495 @@ fun ReaderScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        // Main control row — @Voice pattern: play/pause center-dominant
+                        // Sliders row: Volume | Tone (pitch) | Speed. All apply
+                        // on release — speed/pitch restart the chunk, volume
+                        // re-speaks only on the Android engine.
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                        ) {
+                            var volDraft by remember { mutableStateOf(ttsState.volume) }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    t("Volume", "音量") + " ${"%.0f".format(ttsState.volume * 100)}%",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Slider(
+                                    value = volDraft,
+                                    onValueChange = { volDraft = it },
+                                    onValueChangeFinished = { TtsController.setVolume(context, volDraft) },
+                                    valueRange = 0f..1f
+                                )
+                            }
+                            var pitchDraft by remember { mutableStateOf(ttsState.pitch) }
+                            Column(modifier = Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                                Text(
+                                    t("Tone", "トーン") + " ${"%.2f".format(ttsState.pitch)}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Slider(
+                                    value = pitchDraft,
+                                    onValueChange = { pitchDraft = it },
+                                    onValueChangeFinished = { TtsController.setPitch(context, pitchDraft) },
+                                    valueRange = 0.5f..2f
+                                )
+                            }
+                            var speedDraft by remember { mutableStateOf(ttsState.speed) }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    t("Speed", "速度") + " ${"%.2f".format(ttsState.speed)}x",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Slider(
+                                    value = speedDraft,
+                                    onValueChange = { speedDraft = it },
+                                    onValueChangeFinished = {
+                                        TtsController.setSpeed(context, (speedDraft * 20).toInt() / 20f)
+                                    },
+                                    valueRange = 0.5f..2.5f
+                                )
+                            }
+                        }
+                        // Transport row: stop | page◀ | sent◀ | play | sent▶ | page▶ | cog | ☰
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
                         ) {
-                            IconButton(onClick = { TtsController.prev(context) }) {
-                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous paragraph")
+                            IconButton(onClick = { TtsController.stop() }) {
+                                Icon(Icons.Rounded.Stop, contentDescription = "Stop",
+                                    tint = MaterialTheme.colorScheme.error)
                             }
-                            // Play/Pause — FilledIconButton for visual dominance
+                            IconButton(onClick = { TtsController.pageSeek(context, -1) }) {
+                                Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = "Previous page")
+                            }
+                            IconButton(onClick = { TtsController.prev(context) }) {
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous sentence")
+                            }
                             // Dominant play/pause — filled circle (@Voice pattern)
                             Surface(
                                 onClick = { TtsController.togglePlayPause(context) },
                                 shape = androidx.compose.foundation.shape.CircleShape,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 12.dp).size(52.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp).size(48.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     if (ttsState.state == TtsController.State.PLAYING) {
                                         Icon(Icons.Rounded.Pause, contentDescription = "Pause",
                                             tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(32.dp))
+                                            modifier = Modifier.size(30.dp))
                                     } else {
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = "Play",
                                             tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(32.dp))
+                                            modifier = Modifier.size(30.dp))
                                     }
                                 }
                             }
                             IconButton(onClick = { TtsController.next(context) }) {
-                                Icon(Icons.Rounded.SkipNext, contentDescription = "Next paragraph")
+                                Icon(Icons.Rounded.SkipNext, contentDescription = "Next sentence")
                             }
-                            Spacer(modifier = Modifier.weight(1f))
-                            // Progress + speed + sleep in a compact row
-                            Text(
-                                "${ttsState.paragraph + 1} / ${ttsState.total}",
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                            // Speed: tap the label, drag the slider, applies on
-                            // release (setSpeed restarts the paragraph, so live
-                            // drag would stutter).
-                            var showSpeed by remember { mutableStateOf(false) }
-                            var speedDraft by remember(ttsState.engine) { mutableStateOf(ttsState.speed) }
-                            Box {
-                                TextButton(onClick = {
-                                    speedDraft = ttsState.speed
-                                    showSpeed = true
-                                }) {
-                                    Text("${ttsState.speed}x", style = MaterialTheme.typography.labelMedium)
-                                }
-                                DropdownMenu(
-                                    expanded = showSpeed,
-                                    onDismissRequest = { showSpeed = false }
-                                ) {
-                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                                        Text(
-                                            t("Speed", "速度") + "  ${"%.2f".format(speedDraft)}x",
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                        Slider(
-                                            value = speedDraft,
-                                            onValueChange = { speedDraft = it },
-                                            onValueChangeFinished = {
-                                                TtsController.setSpeed(context, (speedDraft * 20).toInt() / 20f)
-                                            },
-                                            valueRange = 0.5f..2.5f,
-                                            modifier = Modifier.width(220.dp)
-                                        )
-                                    }
-                                }
+                            IconButton(onClick = { TtsController.pageSeek(context, +1) }) {
+                                Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = "Next page")
                             }
-                            // Sleep timer: pauses playback when it runs out.
-                            val sleepLeft by TtsController.sleepRemainingMs.collectAsState()
-                            var showSleep by remember { mutableStateOf(false) }
-                            Box {
-                                // Material moon, not a unicode glyph — Samsung's
-                                // font has no U+23FE (rendered as a tofu box).
-                                TextButton(onClick = { showSleep = true }) {
-                                    Icon(
-                                        Icons.Rounded.Bedtime,
-                                        contentDescription = "Sleep timer",
-                                        modifier = Modifier.size(18.dp),
-                                        tint = if (sleepLeft != null) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurface
+                            // Cog → Android's system TTS output settings (engine
+                            // choice, language, system rate/pitch — Moon+ pattern).
+                            IconButton(onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent("com.android.settings.TTS_SETTINGS")
                                     )
-                                    if (sleepLeft != null) {
-                                        Text(
-                                            "  " + TtsController.formatSleep(sleepLeft ?: 0),
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                    }
                                 }
-                                DropdownMenu(
-                                    expanded = showSleep,
-                                    onDismissRequest = { showSleep = false }
-                                ) {
-                                    listOf(0, 5, 15, 30, 60).forEach { min ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    if (min == 0) t("Off", "オフ")
-                                                    else t("${min} min", "${min}分")
-                                                )
-                                            },
-                                            onClick = {
-                                                TtsController.setSleepTimer(min)
-                                                showSleep = false
-                                            }
-                                        )
-                                    }
-                                }
+                            }) {
+                                Icon(Icons.Rounded.Settings, contentDescription = "System TTS settings")
                             }
-                            IconButton(onClick = { TtsController.stop() }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Stop",
-                                    tint = MaterialTheme.colorScheme.error)
+                            // Hamburger → TTS settings sheet (divide-by, sleep,
+                            // confirm, interval, chars filters, cross-app).
+                            IconButton(onClick = { showTtsSheet = true }) {
+                                Icon(Icons.Rounded.Menu, contentDescription = "TTS settings")
                             }
                         }
-                        // Thin progress bar
+                        // Status row: chunk progress + sleep chip
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        ) {
+                            Text(
+                                "${ttsState.chunk + 1} / ${ttsState.chunkTotal}",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            // Sleep timer ("stop TTS after N minutes"): pauses
+                            // or stops per the sheet's end-behavior choice.
+                            val sleepLeft by TtsController.sleepRemainingMs.collectAsState()
+                            TextButton(onClick = { showSleepDialog = true }) {
+                                Icon(
+                                    Icons.Rounded.Bedtime,
+                                    contentDescription = "Stop TTS after",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = if (sleepLeft != null) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                if (sleepLeft != null) {
+                                    Text(
+                                        "  " + TtsController.formatSleep(sleepLeft ?: 0),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                        }
+                        // Thin progress bar (chunk cursor)
                         LinearProgressIndicator(
-                            progress = { if (ttsState.total > 0) (ttsState.paragraph + 1f) / ttsState.total else 0f },
+                            progress = {
+                                if (ttsState.chunkTotal > 0) (ttsState.chunk + 1f) / ttsState.chunkTotal else 0f
+                            },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                         )
                     }
                 }
             }
+        }
+        // ---- v3.4 TTS dialogs (Moon+ parity) --------------------------------
+        // Confirm-before-speak (hamburger checkbox gates this).
+        if (showSpeakConfirm) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showSpeakConfirm = false },
+                title = { Text(t("Read aloud?", "読み上げますか？")) },
+                text = { Text(t("Start speaking this chapter from the beginning.", "この話を最初から読み上げます。")) },
+                confirmButton = {
+                    TextButton(onClick = { showSpeakConfirm = false; startSpeaking() }) {
+                        Text(t("Read aloud", "読み上げる"))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showSpeakConfirm = false }) { Text("Cancel") }
+                }
+            )
+        }
+        // "Stop TTS after N minutes" — free minutes entry (Moon+ pattern)
+        // with the end-behavior cog next to it.
+        if (showSleepDialog) {
+            var sleepMin by remember { mutableStateOf("15") }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showSleepDialog = false },
+                title = { Text(t("Stop TTS after", "読み上げを停止する時間")) },
+                text = {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = sleepMin,
+                                onValueChange = { sleepMin = it.filter { c -> c.isDigit() }.take(3) },
+                                singleLine = true,
+                                modifier = Modifier.width(96.dp),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                )
+                            )
+                            Text("  " + t("minutes", "分"), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Row {
+                            listOf(5, 15, 30, 60).forEach { min ->
+                                TextButton(onClick = { sleepMin = min.toString() }) {
+                                    Text("$min", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                t(
+                                    "When it ends: ",
+                                    "終了時: "
+                                ) + if (prefs.getString("tts_sleep_end", "PAUSE") == "STOP")
+                                    t("Stop", "停止") else t("Pause", "一時停止"),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            TextButton(onClick = { showSleepEndDialog = true }) {
+                                Icon(
+                                    Icons.Rounded.Settings, contentDescription = "End behavior",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val m = sleepMin.toIntOrNull() ?: 0
+                        TtsController.setSleepTimer(m)
+                        showSleepDialog = false
+                    }) { Text(t("Set", "設定")) }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { TtsController.setSleepTimer(0); showSleepDialog = false }) {
+                            Text(t("Off", "オフ"))
+                        }
+                        TextButton(onClick = { showSleepDialog = false }) { Text("Cancel") }
+                    }
+                }
+            )
+        }
+        // The cog: what the timer does at zero (Moon+: pause or stop).
+        if (showSleepEndDialog) {
+            val endMode = prefs.getString("tts_sleep_end", "PAUSE") ?: "PAUSE"
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showSleepEndDialog = false },
+                title = { Text(t("When the timer ends", "タイマー終了時")) },
+                text = {
+                    Column {
+                        listOf(
+                            "PAUSE" to t("Pause (position survives)", "一時停止（位置を保持）"),
+                            "STOP" to t("Stop", "停止")
+                        ).forEach { (mode, label) ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        prefs.edit().putString("tts_sleep_end", mode).apply()
+                                        showSleepEndDialog = false
+                                    }
+                            ) {
+                                androidx.compose.material3.RadioButton(
+                                    selected = endMode == mode,
+                                    onClick = {
+                                        prefs.edit().putString("tts_sleep_end", mode).apply()
+                                        showSleepEndDialog = false
+                                    }
+                                )
+                                Text(label)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSleepEndDialog = false }) { Text("OK") }
+                }
+            )
+        }
+        // Hamburger settings sheet.
+        if (showTtsSheet) {
+            var divide by remember { mutableStateOf(TtsController.divideByFromPrefs().name) }
+            var stopAfter by remember { mutableStateOf("") }
+            var intervalMs by remember {
+                mutableStateOf((prefs.getInt("tts_interval_ms", 0)).toString())
+            }
+            var confirmSpeak by remember { mutableStateOf(prefs.getBoolean("tts_confirm_speak", false)) }
+            var noCrossApp by remember { mutableStateOf(prefs.getBoolean("tts_no_cross_app", false)) }
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { showTtsSheet = false },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    tonalElevation = 6.dp,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(20.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            t("Read-aloud settings", "読み上げ設定"),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        // Divide content by — comma / period / paragraph / page.
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(t("Divide content by", "区切り"), modifier = Modifier.weight(1f))
+                            var divideOpen by remember { mutableStateOf(false) }
+                            Box {
+                                TextButton(onClick = { divideOpen = true }) {
+                                    Text(
+                                        when (divide) {
+                                            "COMMA" -> "( , )"
+                                            "PARAGRAPH" -> t("Paragraph", "段落")
+                                            "PAGE" -> t("Page", "ページ")
+                                            else -> "( . )"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = divideOpen,
+                                    onDismissRequest = { divideOpen = false }
+                                ) {
+                                    listOf(
+                                        "COMMA" to "( , )",
+                                        "PERIOD" to "( . )",
+                                        "PARAGRAPH" to t("Paragraph", "段落"),
+                                        "PAGE" to t("Page", "ページ")
+                                    ).forEach { (mode, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                divideOpen = false
+                                                divide = mode
+                                                TtsController.setDivide(
+                                                    context,
+                                                    TtsController.DivideBy.valueOf(mode)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        // Stop TTS after N minutes (+ end-behavior cog lives in
+                        // the timer dialog itself).
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                t("Stop TTS after", "読み上げ停止") + " ",
+                                modifier = Modifier.weight(1f)
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = stopAfter,
+                                onValueChange = { stopAfter = it.filter { c -> c.isDigit() }.take(3) },
+                                singleLine = true,
+                                modifier = Modifier.width(88.dp),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                )
+                            )
+                            Text(" " + t("min", "分"))
+                            IconButton(onClick = { showSleepDialog = true }) {
+                                Icon(Icons.Rounded.Bedtime, contentDescription = "Stop TTS after",
+                                    modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        // Show confirmation before speak.
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = confirmSpeak,
+                                onCheckedChange = {
+                                    confirmSpeak = it
+                                    prefs.edit().putBoolean("tts_confirm_speak", it).apply()
+                                }
+                            )
+                            Text(t("Show confirmation before speak", "読み上げ前に確認する"))
+                        }
+                        // Speaking interval (ms between chunks).
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                t("Speaking interval", "読み上げ間隔") + " ",
+                                modifier = Modifier.weight(1f)
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = intervalMs,
+                                onValueChange = { intervalMs = it.filter { c -> c.isDigit() }.take(5) },
+                                singleLine = true,
+                                modifier = Modifier.width(96.dp),
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                                )
+                            )
+                            Text(" ms")
+                        }
+                        // Chars filters (regex replace before the engine).
+                        TextButton(onClick = { showTtsFilters = true }) {
+                            Text(t("TTS chars filters…", "TTS 文字フィルタ…"))
+                        }
+                        // Cross-app communication (media controls in the shade).
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = noCrossApp,
+                                onCheckedChange = {
+                                    noCrossApp = it
+                                    TtsController.setCrossApp(context, !it)
+                                }
+                            )
+                            Text(t("Disable communication with other apps", "他アプリとの通信を無効化"))
+                        }
+                        TextButton(
+                            onClick = {
+                                intervalMs.toIntOrNull()?.let {
+                                    prefs.edit().putInt("tts_interval_ms", it.coerceIn(0, 10_000)).apply()
+                                }
+                                stopAfter.toIntOrNull()?.let { TtsController.setSleepTimer(it) }
+                                showTtsSheet = false
+                            },
+                            modifier = Modifier.align(Alignment.End).padding(top = 8.dp)
+                        ) { Text(t("Done", "完了")) }
+                    }
+                }
+            }
+        }
+        // Chars filters editor: regex find → replace rows.
+        if (showTtsFilters) {
+            var rows by remember {
+                mutableStateOf(TtsController.currentFilters(context).toMutableList())
+            }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showTtsFilters = false },
+                title = { Text(t("TTS chars filters", "TTS 文字フィルタ")) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        Text(
+                            t(
+                                "Regex replacements applied to the text before speaking.",
+                                "読み上げ前に適用する正規表現置換です。"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                        rows.forEachIndexed { i, row ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = row.first,
+                                    onValueChange = {
+                                        rows = rows.toMutableList().also { l -> l[i] = it to l[i].second }
+                                    },
+                                    label = { Text("find") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(" → ", modifier = Modifier.padding(horizontal = 4.dp))
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = row.second,
+                                    onValueChange = {
+                                        rows = rows.toMutableList().also { l -> l[i] = l[i].first to it }
+                                    },
+                                    label = { Text("replace") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = {
+                                    rows = rows.toMutableList().also { l -> l.removeAt(i) }
+                                }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Remove",
+                                        modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                        TextButton(onClick = {
+                            rows = rows.toMutableList().also { l -> l.add("" to "") }
+                        }) { Text(t("+ Add filter", "+ 追加")) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        TtsController.saveFilters(context, rows.filter { it.first.isNotBlank() })
+                        showTtsFilters = false
+                    }) { Text(t("Save", "保存")) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showTtsFilters = false }) { Text("Cancel") }
+                }
+            )
         }
         if (loadFailed && !showText) {
             Row(

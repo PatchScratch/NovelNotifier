@@ -164,12 +164,21 @@ object BackupManager {
         "Backup saved — ${CoverStore.count(context)} covers, ${manifest.optJSONObject("counts")?.optInt("seriesCacheFiles") ?: 0} series caches"
     }
 
-    suspend fun restore(context: Context, uri: android.net.Uri): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    /**
+     * @param forceIndex applies the backup's library index even when the
+     *   device holds more books (the guard's escape hatch — used when the
+     *   extras are KNOWN duplicates, e.g. repairing an SD-card swap where
+     *   sweeps re-imported files under the new volume id).
+     */
+    suspend fun restore(
+        context: Context, uri: android.net.Uri, forceIndex: Boolean = false
+    ): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val input = context.contentResolver.openInputStream(uri)
             ?: return@withContext "Could not open the backup"
         var restoredFiles = 0
         var restoredCovers = 0
         var sawManifest = false
+        var indexKeptCounts: String? = null
         ZipInputStream(input.buffered()).use { zip ->
             var entry: ZipEntry? = zip.nextEntry
             while (entry != null) {
@@ -202,20 +211,28 @@ object BackupManager {
                         // 2026-10-24: restoring the phone's backup on the
                         // tablet erased its 5,772-book index — the backup's
                         // index only applies when THIS device has no books).
+                        // Read the entry ONCE: a second zip.readBytes() on a
+                        // consumed ZipInputStream entry returns EMPTY — the
+                        // original double-read here wrote a blank index on
+                        // every applied restore (root cause of the 10-24
+                        // "erased index", live again 11-18 during the SD
+                        // swap repair).
+                        val incomingBytes = zip.readBytes()
                         val current = context.filesDir.resolve("local_libraries.json")
                         val currentBooks = runCatching {
                             org.json.JSONObject(current.readText()).optJSONArray("books")?.length() ?: 0
                         }.getOrDefault(0)
                         val incomingBooks = runCatching {
-                            org.json.JSONObject(String(zip.readBytes()))
+                            org.json.JSONObject(String(incomingBytes))
                                 .optJSONArray("books")?.length() ?: 0
                         }.getOrDefault(0)
-                        if (shouldApplyLocalIndex(currentBooks, incomingBooks)) {
+                        if (shouldApplyLocalIndex(currentBooks, incomingBooks, forceIndex)) {
                             val f = context.filesDir.resolve("local_libraries.json")
-                            f.writeBytes(zip.readBytes())
+                            f.writeBytes(incomingBytes)
                             pruneDeadLocalBooks(f)
                             restoredFiles++
                         } else {
+                            indexKeptCounts = "$currentBooks>$incomingBooks"
                             DebugLog.log(
                                 "BACKUP",
                                 "skipped local_libraries.json (device has $currentBooks books > backup's $incomingBooks)"
@@ -248,6 +265,12 @@ object BackupManager {
         }
         if (!sawManifest) return@withContext "That file is not a NovelNotifier backup"
         DebugLog.log("BACKUP", "restored files=$restoredFiles covers=$restoredCovers")
+        // INDEX_KEPT sentinel: the UI offers "restore anyway" (the guard's
+        // escape hatch — e.g. repairing an SD-card swap where the live index
+        // is inflated with duplicate records the backup doesn't carry).
+        if (indexKeptCounts != null && !forceIndex) {
+            return@withContext "INDEX_KEPT|$indexKeptCounts|Restored $restoredFiles caches and $restoredCovers covers — the library index was KEPT (this device has more books than the backup)"
+        }
         "Restored $restoredFiles caches and $restoredCovers covers — log in to finish"
     }
 
@@ -370,5 +393,5 @@ object BackupManager {
  * backup-on-tablet erase, Wayne 2026-10-24). Equal-or-more on the backup
  * side wins so merging across devices still works upward.
  */
-fun shouldApplyLocalIndex(currentBooks: Int, incomingBooks: Int): Boolean =
-    currentBooks <= incomingBooks
+fun shouldApplyLocalIndex(currentBooks: Int, incomingBooks: Int, force: Boolean = false): Boolean =
+    force || currentBooks <= incomingBooks

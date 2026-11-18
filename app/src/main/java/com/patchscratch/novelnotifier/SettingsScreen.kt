@@ -126,10 +126,40 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) scope.launch { backupMessage = BackupManager.export(context, uri) }
     }
+    // Restore-guard escape hatch: when the device holds MORE books than the
+    // backup, the index is kept and the sentinel offers an explicit
+    // "restore anyway" (SD-card swap repair: the extras are duplicates).
+    var forceRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val restoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) scope.launch { backupMessage = BackupManager.restore(context, uri) }
+        if (uri != null) scope.launch {
+            val msg = BackupManager.restore(context, uri)
+            backupMessage = msg.substringAfter("|", msg).substringAfter("|", msg)
+            if (msg.startsWith("INDEX_KEPT|")) forceRestoreUri = uri
+        }
+    }
+    if (forceRestoreUri != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { forceRestoreUri = null },
+            title = { Text(t("Keep the library index?", "ライブラリ索引を保持しますか？")) },
+            text = { Text(t(
+                "This device has more books than the backup, so its library index was kept. Restoring the backup's index anyway REPLACES it — only do this when the extra records are known duplicates (e.g. repairing an SD-card swap).",
+                "この端末の本の方がバックアップより多いため、ライブラリ索引は保持されました。強制的に復元すると索引を置き換えます — 追加のレコードが重複と分かっている場合（SDカード交換の修復など）のみ実行してください。"
+            )) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = forceRestoreUri
+                    forceRestoreUri = null
+                    if (uri != null) scope.launch {
+                        backupMessage = BackupManager.restore(context, uri, forceIndex = true)
+                    }
+                }) { Text(t("Restore index anyway", "索引を強制復元"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { forceRestoreUri = null }) { Text(t("Keep mine", "保持する")) }
+            }
+        )
     }
     val coversExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
