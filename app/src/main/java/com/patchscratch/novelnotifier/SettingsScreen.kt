@@ -474,7 +474,14 @@ fun SettingsScreen(
         // NU is already English — no translation surface there. If a
         // Japanese user ever asks for EN-learning support we'll add it
         // then, not before) ---
-        if (site != "nu") SettingsSection(t("Translation & AI", "翻訳とAI")) {
+        // 2026-11-27 (Wayne): the card shows on NU too — the API key powers
+        // AI covers and cloud read-aloud everywhere. Translation-specific
+        // rows (chapter model, temperature, prompt, layouts, dictionary,
+        // site-info engine) stay on the JP sites where they mean something.
+        SettingsSection(
+            if (site == "nu") t("AI (covers & speech)", "AI（カバー・読み上げ）")
+            else t("Translation & AI", "翻訳とAI")
+        ) {
         var xlateEndpoint by remember { mutableStateOf(prefs.getString("xlate_endpoint", "https://openrouter.ai/api/v1").orEmpty()) }
         var xlateModel by remember { mutableStateOf(prefs.getString("xlate_model", "openai/gpt-4.1-mini").orEmpty()) }
         var xlateKey by remember { mutableStateOf(prefs.getString("xlate_key", "").orEmpty()) }
@@ -483,8 +490,13 @@ fun SettingsScreen(
         }
         var xlateTemp by remember { mutableStateOf(prefs.getString("xlate_temp", "0.3").orEmpty()) }
         Text(
-            t("Chapter translation through any OpenAI-compatible API. In the reader's ⋮ menu, Translate chapter sends the current chapter and shows the English under the original; the translation is saved into the series' offline book and travels with exports. Your key is kept on this device only — never in backups.",
-                "OpenAI互換APIによる章翻訳。リーダーの⋮メニュー「この話を翻訳」で現在の話を送信し、原文の下に英語を表示します。翻訳はシリーズのオフラインブックに保存され、エクスポートにも含まれます。APIキーは端末内のみに保存 — バックアップには含まれません。"),
+            if (site == "nu") t(
+                "AI cover art and cloud read-aloud run through any OpenAI-compatible API. Your key is kept on this device only — never in backups. Chapter-translation options appear on the Japanese sites' settings.",
+                "AIカバー生成とクラウド読み上げはOpenAI互換APIを使用します。APIキーは端末内のみに保存 — バックアップには含まれません。章翻訳のオプションは日本語サイトの設定に表示されます。"
+            ) else t(
+                "Chapter translation through any OpenAI-compatible API. In the reader's ⋮ menu, Translate chapter sends the current chapter and shows the English under the original; the translation is saved into the series' offline book and travels with exports. Your key is kept on this device only — never in backups.",
+                "OpenAI互換APIによる章翻訳。リーダーの⋮メニュー「この話を翻訳」で現在の話を送信し、原文の下に英語を表示します。翻訳はシリーズのオフラインブックに保存され、エクスポートにも含まれます。APIキーは端末内のみに保存 — バックアップには含まれません。"
+            ),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 8.dp)
         )
@@ -498,7 +510,7 @@ fun SettingsScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         )
-        OutlinedTextField(
+        if (site != "nu") OutlinedTextField(
             value = xlateModel,
             onValueChange = {
                 xlateModel = it
@@ -519,7 +531,7 @@ fun SettingsScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         )
-        OutlinedTextField(
+        if (site != "nu") OutlinedTextField(
             value = xlateTemp,
             onValueChange = { raw ->
                 // numeric-only, clamped 0..2; saved as a string pref
@@ -534,6 +546,7 @@ fun SettingsScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
         )
+        if (site != "nu") {
         OutlinedTextField(
             value = xlatePrompt,
             onValueChange = {
@@ -554,6 +567,7 @@ fun SettingsScreen(
             xlatePrompt = TranslationClient.defaultPrompt()
             prefs.edit { putString("xlate_prompt", "") }   // blank = follow app language
         }) { Text(t("Reset to default", "既定に戻す")) }
+        }
         var coverModel by remember {
             mutableStateOf(
                 prefs.getString("xlate_cover_model", "")?.ifBlank { null } ?: CoverGenClient.DEFAULT_MODEL
@@ -604,6 +618,7 @@ fun SettingsScreen(
             coverPrompt = CoverGenClient.defaultPrompt()
             prefs.edit { putString("xlate_cover_prompt", "") }   // blank = follow app language
         }) { Text(t("Reset to default", "既定に戻す")) }
+        if (site != "nu") {
         Text(
             t("Saved translation layout", "保存時の翻訳レイアウト"),
             style = MaterialTheme.typography.titleSmall
@@ -745,6 +760,7 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 6.dp)
         )
+        }
         }
 
         SettingsSection(t("Read aloud (TTS)", "読み上げ（TTS）")) {
