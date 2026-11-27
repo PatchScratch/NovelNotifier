@@ -482,18 +482,20 @@ fun NovelDetailScreen(
                 requestPage(1)
             },
             headerExtra = {
-                // Cover-less NU series can get AI art like the JP sites.
-                if (cover.isBlank()) {
-                    GenerateCoverButton(
-                        context = context,
-                        seriesUrl = novel.seriesUrl,
-                        title = page.title.ifBlank { novel.title },
-                        author = page.author,
-                        genre = page.genres,
-                        synopsis = page.description,
-                        onGenerated = { coverState += 1 }
-                    )
-                }
+                // AI cover art for NU — ungated like the JP sites (Wayne,
+                // 2026-11-27: the cover-less-only gate hid Regenerate and
+                // any custom-art replacement once a series had ANY cover,
+                // including our own earlier generations). The button's own
+                // label tracks state: Generate → Regenerate for ours.
+                GenerateCoverButton(
+                    context = context,
+                    seriesUrl = novel.seriesUrl,
+                    title = page.title.ifBlank { novel.title },
+                    author = page.author,
+                    genre = page.genres,
+                    synopsis = page.description,
+                    onGenerated = { coverState += 1 }
+                )
             },
             belowHeader = {
                 if (showChangeList) {
