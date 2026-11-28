@@ -479,4 +479,78 @@ class EpubStoreTest {
         assertNull(merged.translationEdited)
         assertNull(merged.translationEditedAt)
     }
+
+    // --- safe writes ------------------------------------------------------------
+
+    @Test
+    fun aRewriteKeepsImagesTheMediaCacheNoLongerHas() {
+        // Regression: a translation save rebuilt the book from the cache
+        // alone, so every image the cache had evicted silently vanished.
+        val png = byteArrayOf(0x89.toByte(), 0x50.toByte()) + ByteArray(16) { 7 }
+        val book = tempBook("evicted")
+        val withImg = doc("https://h/1", "c1", "One", "p1").copy(images = listOf(0 to "https://cdn/y.png"))
+        EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(withImg), mediaLookup = { png })
+        // the cache has since dropped it
+        EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(withImg),
+            mediaLookup = EpubStore.mediaLookupWithFallback({ null }, book))
+        val back = EpubStore.readChapterDoc(book, "https://h/1")!!
+        assertEquals(listOf(0 to "https://cdn/y.png"), back.images)
+        ZipFile(book).use { zip ->
+            val name = zip.entries().asSequence().map { it.name }.first { it.startsWith("OEBPS/media/") }
+            assertTrue(png.contentEquals(zip.getInputStream(zip.getEntry(name)).readBytes()))
+        }
+    }
+
+    @Test
+    fun aRewriteWithoutAnyImageSourceStillSkipsTheImage() {
+        val book = tempBook("nosource")
+        val withImg = doc("https://h/1", "c1", "One", "p1").copy(images = listOf(0 to "https://cdn/gone.png"))
+        EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(withImg),
+            mediaLookup = EpubStore.mediaLookupWithFallback({ null }, File(book.path + ".missing")))
+        ZipFile(book).use { zip ->
+            assertTrue(zip.entries().asSequence().none { it.name.startsWith("OEBPS/media/") })
+        }
+    }
+
+    @Test
+    fun writingABookLeavesNoTempFile() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "nn-epub-" + System.nanoTime()).apply { mkdirs() }
+        try {
+            val book = File(dir, "book.epub")
+            EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(doc("https://h/1", "c1")))
+            EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(doc("https://h/1", "c1"), doc("https://h/2", "c2")))
+            assertEquals(listOf("book.epub"), dir.list()!!.toList())
+            assertEquals(2, EpubStore.readBookIndex(book).size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aFailedWriteLeavesThePreviousBookIntact() {
+        val dir = File(System.getProperty("java.io.tmpdir"), "nn-epub-" + System.nanoTime()).apply { mkdirs() }
+        try {
+            val book = File(dir, "book.epub")
+            EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(doc("https://h/1", "c1")))
+            // Refuse new files in the directory so the temp write fails.
+            // (A root JVM can write anyway — then the test proves nothing.)
+            assertTrue(dir.setWritable(false))
+            val refused = !dir.canWrite()
+            if (refused) {
+                try {
+                    EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(doc("https://h/2", "c2")))
+                } catch (_: Exception) {
+                    // expected: the write is refused
+                }
+            }
+            assertTrue(dir.setWritable(true))
+            if (refused) {
+                // the old book is whole, and no half-written temp file is left behind
+                assertEquals(1, EpubStore.readBookIndex(book).size)
+                assertEquals(listOf("book.epub"), dir.list()!!.toList())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

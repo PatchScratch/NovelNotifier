@@ -325,22 +325,60 @@ object EpubStore {
         if (meta != null) entries["OEBPS/meta.json"] = metaJson(meta).toByteArray()
 
         bookFile.parentFile?.mkdirs()
-        ZipOutputStream(bookFile.outputStream().buffered()).use { zip ->
-            entries.forEach { (name, bytes) ->
-                val entry = ZipEntry(name)
-                if (name == "mimetype") {
-                    // EPUB spec: mimetype must be the first entry, uncompressed.
-                    entry.method = ZipEntry.STORED
-                    entry.size = bytes.size.toLong()
-                    entry.crc = java.util.zip.CRC32().apply { update(bytes) }.value
+        // Whole-or-nothing: build the book in a sibling temp file, then
+        // atomically replace the target. A crash or a full disk mid-write
+        // leaves the previous book intact instead of a torn one (the lesson
+        // of the 2026-10-23 index loss).
+        val tmp = File(bookFile.parentFile, bookFile.name + ".tmp")
+        try {
+            ZipOutputStream(tmp.outputStream().buffered()).use { zip ->
+                entries.forEach { (name, bytes) ->
+                    val entry = ZipEntry(name)
+                    if (name == "mimetype") {
+                        // EPUB spec: mimetype must be the first entry, uncompressed.
+                        entry.method = ZipEntry.STORED
+                        entry.size = bytes.size.toLong()
+                        entry.crc = java.util.zip.CRC32().apply { update(bytes) }.value
+                    }
+                    zip.putNextEntry(entry)
+                    zip.write(bytes)
+                    zip.closeEntry()
                 }
-                zip.putNextEntry(entry)
-                zip.write(bytes)
-                zip.closeEntry()
             }
+            TranslationEdits.moveReplacing(tmp, bookFile)
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
         }
         return chapters.size
     }
+
+    // One lock for the whole store: every read-modify-write (append, delete,
+    // translation save, hand edit) runs under it, so the bulk translator and
+    // a tap in the reader can never interleave on the same book.
+    private val writeLock = Any()
+
+    /**
+     * Illustration lookup for a rewrite: the media cache first, then the
+     * entry already inside the book being rewritten. A translation save used
+     * to drop every image the cache had evicted (survey, 2026-11-28).
+     */
+    internal fun mediaLookupWithFallback(
+        lookup: (String) -> ByteArray?,
+        fallbackBook: File?
+    ): (String) -> ByteArray? = { url ->
+        lookup(url) ?: fallbackBook?.takeIf { it.isFile }?.let { b ->
+            runCatching {
+                ZipFile(b).use { zip ->
+                    zip.getEntry("OEBPS/media/" + EpubMediaStore.key(url) + "." + EpubMediaStore.ext(url))
+                        ?.let { zip.getInputStream(it).readBytes() }
+                }
+            }.getOrNull()
+        }
+    }
+
+    private fun mediaLookup(context: Context, fallbackBook: File?): (String) -> ByteArray? =
+        mediaLookupWithFallback({ u -> EpubMediaStore.bytes(context, u) }, fallbackBook)
 
     // --- read (pure JVM, tolerant) -------------------------------------------
 
@@ -761,6 +799,18 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
         label: String,
         extract: ChapterExtract,
         meta: BookMeta? = null
+    ): Int = synchronized(writeLock) {
+        appendChapterLocked(context, seriesTitle, seriesUrl, chapterUrl, label, extract, meta)
+    }
+
+    private fun appendChapterLocked(
+        context: Context,
+        seriesTitle: String,
+        seriesUrl: String,
+        chapterUrl: String,
+        label: String,
+        extract: ChapterExtract,
+        meta: BookMeta?
     ): Int {
         return try {
             // Volume routing (Wayne, 2026-10-20): a stored site ToC's volume
@@ -833,7 +883,7 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
                     val stitle = readBookMeta(sibling)?.title ?: seriesTitle
                     writeBook(sibling, bookDisplayTitle(stitle, sbucket, bucketsOf(context, seriesUrl) + sbucket),
                         cover, "image/jpeg", orderDocs(sib), readBookMeta(sibling),
-                        mediaLookup = { u -> EpubMediaStore.bytes(context, u) })
+                        mediaLookup = mediaLookup(context, sibling))
                     syncLayoutVariants(context, seriesUrl, sbucket,
                         bookDisplayTitle(stitle, sbucket, bucketsOf(context, seriesUrl) + sbucket),
                         cover, orderDocs(sib), readBookMeta(sibling))
@@ -843,7 +893,7 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
             val displayTitle = bookDisplayTitle(seriesTitle, bucket, buckets)
             val incomplete = volTotal.takeIf { it > ordered.size }?.let { ordered.size to it }
             val n = writeBook(book, displayTitle, cover, "image/jpeg", ordered, bookMeta,
-                mediaLookup = { u -> EpubMediaStore.bytes(context, u) }, incomplete = incomplete)
+                mediaLookup = mediaLookup(context, book), incomplete = incomplete)
             syncLayoutVariants(context, seriesUrl, bucket, displayTitle, cover, ordered, bookMeta,
                 incomplete = incomplete)
             n
@@ -865,7 +915,11 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
      * rewrite every book holding the URL without it; a bucket that empties
      * is removed along with its layout twins. Returns copies removed.
      */
-    fun deleteChapter(context: Context, seriesUrl: String, chapterUrl: String): Int {
+    fun deleteChapter(context: Context, seriesUrl: String, chapterUrl: String): Int = synchronized(writeLock) {
+        deleteChapterLocked(context, seriesUrl, chapterUrl)
+    }
+
+    private fun deleteChapterLocked(context: Context, seriesUrl: String, chapterUrl: String): Int {
         var removed = 0
         try {
             val files = bookFiles(context, seriesUrl) +
@@ -888,7 +942,7 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
                 val cover = existingCover(f)
                 val meta = readBookMeta(f)
                 writeBook(f, displayTitle, cover, "image/jpeg", orderDocs(kept), meta,
-                    mediaLookup = { u -> EpubMediaStore.bytes(context, u) })
+                    mediaLookup = mediaLookup(context, f))
                 syncLayoutVariants(context, seriesUrl, bucket, displayTitle, cover, orderDocs(kept), meta)
             }
             DebugLog.log("EPUB", "deleteChapter $chapterUrl: $removed cop" + (if (removed == 1) "y" else "ies"))
@@ -971,6 +1025,16 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
         seriesUrl: String,
         chapterUrl: String,
         transform: (ChapterDoc) -> ChapterDoc
+    ): Boolean = synchronized(writeLock) {
+        rewriteChapterLocked(context, seriesTitle, seriesUrl, chapterUrl, transform)
+    }
+
+    private fun rewriteChapterLocked(
+        context: Context,
+        seriesTitle: String,
+        seriesUrl: String,
+        chapterUrl: String,
+        transform: (ChapterDoc) -> ChapterDoc
     ): Boolean {
         val book = (bookFiles(context, seriesUrl) + listOfNotNull(
             legacyBookFile(context, seriesUrl).takeIf { it.exists() }
@@ -984,7 +1048,7 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
         val cover = CoverStore.localFile(context, seriesUrl)?.readBytes()
             ?: existingCover(book)
         writeBook(book, displayTitle, cover, "image/jpeg", orderDocs(docs), readBookMeta(book),
-            mediaLookup = { u -> EpubMediaStore.bytes(context, u) })
+            mediaLookup = mediaLookup(context, book))
         syncLayoutVariants(context, seriesUrl, bucket, displayTitle, cover, orderDocs(docs), readBookMeta(book))
         return true
     }
@@ -997,7 +1061,7 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
      * legacy). Translations and cached illustration bytes ride with the
      * books; the media cache itself is URL-keyed and shared, so it stays.
      */
-    fun deleteSeries(context: Context, seriesUrl: String) {
+    fun deleteSeries(context: Context, seriesUrl: String) = synchronized(writeLock) {
         val prefixes = prefixesOf(seriesUrl)
         dir(context).listFiles().orEmpty()
             .filter { f -> prefixes.any { f.name.startsWith(it) } && f.name.endsWith(".epub") }
@@ -1036,8 +1100,8 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
                     writeBook(
                         file, displayTitle + " (" + variant.uppercase() + ")",
                         cover, "image/jpeg", docs, meta, variant,
-                        mediaLookup = { u -> EpubMediaStore.bytes(context, u) },
-                    incomplete = incomplete
+                        mediaLookup = mediaLookup(context, bookFile(context, seriesUrl, bucket)),
+                        incomplete = incomplete
                     )
                 } else if (file.exists()) {
                     file.delete()
@@ -1082,7 +1146,7 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
             writeBook(
                 tmp, bookDisplayTitle(seriesTitle, bucket, bucketsOf(context, seriesUrl)),
                 existingCover(book), "image/jpeg", orderDocs(docs), readBookMeta(book), layout,
-                mediaLookup = { u -> EpubMediaStore.bytes(context, u) }
+                mediaLookup = mediaLookup(context, book)
             )
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 tmp.inputStream().use { it.copyTo(out) }
