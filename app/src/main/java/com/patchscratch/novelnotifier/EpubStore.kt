@@ -186,8 +186,24 @@ object EpubStore {
          *  chapters.json ("m"); the bytes live in EpubMediaStore and embed
          *  into the book's media/ at write time (user report 2026-10-18:
          *  "images don't get exported as rendered in reader"). */
-        val images: List<Pair<Int, String>> = emptyList()
-    )
+        val images: List<Pair<Int, String>> = emptyList(),
+        // Hand-edit markers for [translation] (Wayne, 2026-11-28): which
+        // paragraphs the user corrected, and when. Null = no edits — the
+        // normal case, and every book written before edits existed. They sit
+        // last so positional constructors keep working.
+        val translationEdited: List<Boolean>? = null,
+        val translationEditedAt: List<Long>? = null
+    ) {
+        val translationMeta: TranslationEdits.Meta?
+            get() = translationEdited?.let { TranslationEdits.Meta(it, translationEditedAt.orEmpty()) }
+
+        /** [translation] replaced by [merged], markers included. */
+        fun withMerged(merged: TranslationEdits.Merged): ChapterDoc = copy(
+            translation = merged.paragraphs,
+            translationEdited = merged.meta.edited.takeIf { merged.meta.anyEdited },
+            translationEditedAt = merged.meta.editedAt.takeIf { merged.meta.anyEdited }
+        )
+    }
 
     /** Index row for chapters.json (file + order metadata). */
     data class StoredChapter(
@@ -394,7 +410,17 @@ object EpubStore {
                 (0 until arr.length()).map { arr.optString(it) }.takeIf { it.isNotEmpty() }
             } catch (e: Exception) { null }
         }
-        return ChapterDoc(row.url, row.label, title.ifBlank { row.title }, paragraphs, translation, row.images)
+        // Hand-edit markers ride in a sibling block; absent in books written
+        // before edits existed.
+        val meta = Regex(
+            """<script type="application/json" id="nn-translation-edited">(.*?)</script>""",
+            RegexOption.DOT_MATCHES_ALL
+        ).find(html)?.groupValues?.get(1)?.let { TranslationEdits.metaFromJson(it) }
+        return ChapterDoc(
+            row.url, row.label, title.ifBlank { row.title }, paragraphs, translation, row.images,
+            translationEdited = meta?.edited,
+            translationEditedAt = meta?.editedAt
+        )
     }
 
     // --- document templates --------------------------------------------------
@@ -576,7 +602,8 @@ $navPoints  </navMap>
 <head><title>${xmlEscape(doc.label)}</title></head>
 <body>
 ${if (doc.title.isNotBlank()) "<h1>${xmlEscape(doc.title)}</h1>\n" else ""}${bodyParagraphs(doc, layout, mediaNames)}
-${if (doc.translation != null) """<script type="application/json" id="nn-translation">${JSONArray(doc.translation)}</script>""" else ""}
+${if (doc.translation != null) """<script type="application/json" id="nn-translation">${TranslationEdits.embedSafe(JSONArray(doc.translation).toString())}</script>""" else ""}
+${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="application/json" id="nn-translation-edited">${TranslationEdits.embedSafe(TranslationEdits.metaToJson(m))}</script>""" } ?: ""}
 </body>
 </html>"""
 
@@ -758,9 +785,15 @@ ${if (doc.translation != null) """<script type="application/json" id="nn-transla
             val kept = existing.filter { it.url != chapterUrl }
             // Re-appending must not drop a stored AI translation (the doc
             // rebuild replaces the URL's row) — carry it across so a plain
-            // re-read never wipes translated chapters.
-            val priorTranslation = existing.firstOrNull { it.url == chapterUrl }?.translation
-            val doc = ChapterDoc(chapterUrl, label, extract.title, extract.paragraphs, priorTranslation, extract.images)
+            // re-read never wipes translated chapters. Its hand-edit markers
+            // travel with it (Wayne, 2026-11-28: a re-download must not
+            // un-protect a corrected paragraph).
+            val prior = existing.firstOrNull { it.url == chapterUrl }
+            val doc = ChapterDoc(
+                chapterUrl, label, extract.title, extract.paragraphs,
+                prior?.translation, extract.images,
+                prior?.translationEdited, prior?.translationEditedAt
+            )
             val docs = kept + doc
             val ordered = orderDocs(docs)
             val cover = volCoverBytes
@@ -870,6 +903,9 @@ ${if (doc.translation != null) """<script type="application/json" id="nn-transla
      * the bucket book holding that chapter; original paragraphs are untouched.
      * Returns false when the chapter isn't stored yet — translate-then-save
      * flows store the original first.
+     *
+     * A paragraph the user corrected keeps its text (Wayne, 2026-11-28): only
+     * the unedited paragraphs take the new machine output.
      */
     fun setTranslation(
         context: Context,
@@ -877,12 +913,70 @@ ${if (doc.translation != null) """<script type="application/json" id="nn-transla
         seriesUrl: String,
         chapterUrl: String,
         paragraphs: List<String>
+    ): Boolean = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
+        doc.withMerged(TranslationEdits.merge(doc.translation, doc.translationMeta, paragraphs))
+    }
+
+    /**
+     * Correct one translated paragraph by hand (reader edit dialog). Returns
+     * false when the chapter isn't stored or has no translation to edit.
+     */
+    fun editTranslation(
+        context: Context,
+        seriesTitle: String,
+        seriesUrl: String,
+        chapterUrl: String,
+        index: Int,
+        text: String
+    ): Boolean = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
+        val p = doc.translation
+        if (p == null || index !in p.indices) doc
+        else doc.withMerged(TranslationEdits.withEdit(p, doc.translationMeta, index, text, System.currentTimeMillis()))
+    }
+
+    /**
+     * Lift the mark on one paragraph — "Use machine translation again". The
+     * text stays until the next translate replaces it.
+     */
+    fun clearTranslationEdit(
+        context: Context,
+        seriesTitle: String,
+        seriesUrl: String,
+        chapterUrl: String,
+        index: Int
+    ): Boolean = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
+        val p = doc.translation
+        if (p == null || index !in p.indices) doc
+        else doc.withMerged(TranslationEdits.withoutEdit(p, doc.translationMeta, index))
+    }
+
+    /** The stored translation of a chapter and its edit markers; null when it has none. */
+    fun readTranslation(context: Context, seriesUrl: String, chapterUrl: String): TranslationEdits.Merged? {
+        val files = bookFiles(context, seriesUrl) + legacyBookFiles(context, seriesUrl)
+        for (f in files) {
+            readChapterDoc(f, chapterUrl)?.let { d ->
+                return d.translation?.let { TranslationEdits.Merged(it, d.translationMeta ?: TranslationEdits.Meta(emptyList(), emptyList())) }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Rewrite the book holding [chapterUrl] with that one doc replaced by
+     * [transform]. Returns false when the chapter isn't stored.
+     */
+    private fun rewriteChapter(
+        context: Context,
+        seriesTitle: String,
+        seriesUrl: String,
+        chapterUrl: String,
+        transform: (ChapterDoc) -> ChapterDoc
     ): Boolean {
         val book = (bookFiles(context, seriesUrl) + listOfNotNull(
             legacyBookFile(context, seriesUrl).takeIf { it.exists() }
         )).firstOrNull { f -> readAllChapterDocs(f).any { it.url == chapterUrl } } ?: return false
         val docs = readAllChapterDocs(book).map {
-            if (it.url == chapterUrl) it.copy(translation = paragraphs) else it
+            if (it.url == chapterUrl) transform(it) else it
         }
         // Same rewrite inputs as appendChapter so cover/title page survive.
         val bucket = chapterBucket(docs.first { it.url == chapterUrl }.label)

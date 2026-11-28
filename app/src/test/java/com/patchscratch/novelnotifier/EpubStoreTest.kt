@@ -387,4 +387,96 @@ class EpubStoreTest {
         assertEquals("p1-rev", docBack!!.paragraphs[0])
         assertEquals(listOf(0 to "https://cdn/x.png"), docBack.images)
     }
+
+    // --- hand-edit markers (Wayne, 2026-11-28: "keep my edits") ---------------
+
+    private fun translationDoc(url: String, vararg translation: String) =
+        doc(url, "c1", "One", "p1", "p2").copy(translation = translation.toList())
+
+    private fun entryText(book: File, name: String): String =
+        ZipFile(book).use { zip -> zip.getInputStream(zip.getEntry(name)).bufferedReader().readText() }
+
+    /** Swap one zip entry, leaving every other byte as written. */
+    private fun replaceEntry(book: File, name: String, bytes: ByteArray) {
+        val entries = LinkedHashMap<String, ByteArray>()
+        ZipFile(book).use { zip ->
+            zip.entries().asSequence().forEach { e -> entries[e.name] = zip.getInputStream(e).readBytes() }
+        }
+        entries[name] = bytes
+        java.io.FileOutputStream(book).use { out ->
+            java.util.zip.ZipOutputStream(out).use { zip ->
+                entries.forEach { (n, b) ->
+                    zip.putNextEntry(java.util.zip.ZipEntry(n)); zip.write(b); zip.closeEntry()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun editedMarkersRoundTripThroughTheChapterXhtml() {
+        val book = tempBook("edited")
+        EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(
+            translationDoc("https://h/1", "machine a", "MY b").copy(
+                translationEdited = listOf(false, true), translationEditedAt = listOf(0L, 55L))
+        ))
+        val back = EpubStore.readChapterDoc(book, "https://h/1")!!
+        assertEquals(listOf("machine a", "MY b"), back.translation)
+        assertEquals(TranslationEdits.Meta(listOf(false, true), listOf(0L, 55L)), back.translationMeta)
+    }
+
+    @Test
+    fun aTranslationWithoutEditsWritesNoMarkerBlock() {
+        val book = tempBook("noedit")
+        EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(translationDoc("https://h/1", "a", "b")))
+        val html = entryText(book, "OEBPS/chapters/c0001.xhtml")
+        assertTrue(html.contains("id=\"nn-translation\""))
+        assertTrue("no marker block expected", !html.contains("nn-translation-edited"))
+        assertNull(EpubStore.readChapterDoc(book, "https://h/1")!!.translationMeta)
+    }
+
+    @Test
+    fun typedTextCannotBreakTheEmbeddedTranslation() {
+        // Before the escape, a typed </script> ended the block early (every
+        // later re-parse lost the translation) and a bare & or < broke
+        // strict XML readers.
+        val nasty = "He typed </script><p>owned</p> & left <b>bold</b>"
+        val book = tempBook("nasty")
+        EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(translationDoc("https://h/1", nasty, "plain")))
+        assertEquals(listOf(nasty, "plain"), EpubStore.readChapterDoc(book, "https://h/1")!!.translation)
+    }
+
+    @Test
+    fun booksWrittenBeforeEditsExistStillParse() {
+        // the shape every stored book had before this change: a raw, unescaped block
+        val legacy = ("<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>c1</title></head><body>" +
+            "<p>p1</p><p>p2</p>" +
+            "<script type=\"application/json\" id=\"nn-translation\">[\"old a\",\"old b\"]</script>" +
+            "</body></html>").toByteArray()
+        val book = tempBook("legacy")
+        EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(doc("https://h/1", "c1", "One", "p1", "p2")))
+        replaceEntry(book, "OEBPS/chapters/c0001.xhtml", legacy)
+        val back = EpubStore.readChapterDoc(book, "https://h/1")!!
+        assertEquals(listOf("old a", "old b"), back.translation)
+        assertNull(back.translationMeta)
+    }
+
+    @Test
+    fun aNewMachineTranslationKeepsTheCorrectedParagraph() {
+        val stored = translationDoc("https://h/1", "machine a", "MY b").copy(
+            translationEdited = listOf(false, true), translationEditedAt = listOf(0L, 55L))
+        val merged = stored.withMerged(TranslationEdits.merge(stored.translation, stored.translationMeta, listOf("fresh a", "fresh b")))
+        assertEquals(listOf("fresh a", "MY b"), merged.translation)
+        assertEquals(listOf(false, true), merged.translationEdited)
+        assertEquals(listOf(0L, 55L), merged.translationEditedAt)
+    }
+
+    @Test
+    fun anUneditedChapterGainsNoMarkersFromANewTranslation() {
+        val plain = translationDoc("https://h/1", "a", "b")
+        val merged = plain.withMerged(TranslationEdits.merge(plain.translation, plain.translationMeta, listOf("new a", "new b")))
+        assertEquals(listOf("new a", "new b"), merged.translation)
+        assertNull(merged.translationEdited)
+        assertNull(merged.translationEditedAt)
+    }
 }
