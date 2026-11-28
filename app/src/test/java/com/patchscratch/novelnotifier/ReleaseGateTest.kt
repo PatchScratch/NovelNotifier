@@ -4,8 +4,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * RELEASE GATE (Wayne, 2026-10-24: "you're giving me alpha code as release
@@ -20,6 +22,8 @@ import org.junit.Test
  *   3. The comma-named re-rip split — strippedTitle/seriesKey collisions.
  *   4. The bare-title volume collapse — seriesKey must not fuse volumes
  *      of one series into one key.
+ *   5. A corrected translation lost — a re-translate, or typed text,
+ *      wiping a paragraph the user fixed by hand (2026-11-28).
  */
 class ReleaseGateTest {
 
@@ -170,5 +174,64 @@ fun `split-word aggregate watermark is caught by signature`() {
 fun `redirect stub on NU mid-chain is detected`() {
     assertTrue(isRedirectStub(extnu, nuHome))
     assertFalse(isRedirectStub(extnu, "https://stabbingwithasyringe.home.blog/2026/10/02/v12c6/"))
+}
+
+// ---- 7. a corrected translation is never overwritten (2026-11-28) ---------
+
+@Test
+fun `a re-translate keeps a corrected paragraph through a stored book rewrite`() {
+    val book = File.createTempFile("gate", ".epub").apply { deleteOnExit() }
+    EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(
+        EpubStore.ChapterDoc(
+            "https://h/1", "c1", "One", listOf("jp1", "jp2"),
+            translation = listOf("machine a", "MY b"),
+            translationEdited = listOf(false, true), translationEditedAt = listOf(0L, 5L)
+        )
+    ))
+    // the reader stores a fresh machine translation for the same chapter
+    val onDisk = EpubStore.readChapterDoc(book, "https://h/1")!!
+    val merged = onDisk.withMerged(
+        TranslationEdits.merge(onDisk.translation, onDisk.translationMeta, listOf("fresh a", "fresh b"))
+    )
+    EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(merged))
+    val back = EpubStore.readChapterDoc(book, "https://h/1")!!
+    assertEquals(listOf("fresh a", "MY b"), back.translation)
+    // the mark must survive too — without it the NEXT translate wipes the edit
+    assertTrue(back.translationMeta!!.edited[1])
+}
+
+@Test
+fun `typed text cannot end the embedded translation block`() {
+    val book = File.createTempFile("gate", ".epub").apply { deleteOnExit() }
+    val typed = "He typed </script><p>owned</p> & left <b>bold</b>"
+    EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(
+        EpubStore.ChapterDoc("https://h/1", "c1", "One", listOf("jp1"), translation = listOf(typed))
+    ))
+    assertEquals(listOf(typed), EpubStore.readChapterDoc(book, "https://h/1")!!.translation)
+}
+
+@Test
+fun `a failed book write leaves the previous book whole`() {
+    val dir = File(System.getProperty("java.io.tmpdir"), "nn-gate-" + System.nanoTime()).apply { mkdirs() }
+    try {
+        val book = File(dir, "book.epub")
+        EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(EpubStore.ChapterDoc("https://h/1", "c1", "One", listOf("jp1"))))
+        assertTrue(dir.setWritable(false))
+        val refused = !dir.canWrite()   // a root JVM can write anyway
+        if (refused) {
+            try {
+                EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(EpubStore.ChapterDoc("https://h/2", "c2", "Two", listOf("jp2"))))
+            } catch (_: Exception) {
+                // expected
+            }
+        }
+        assertTrue(dir.setWritable(true))
+        if (refused) {
+            assertEquals(listOf("https://h/1"), EpubStore.readBookIndex(book).map { it.url })
+            assertNull("no torn temp file left behind", dir.list()!!.firstOrNull { it.endsWith(".tmp") })
+        }
+    } finally {
+        dir.deleteRecursively()
+    }
 }
 }
