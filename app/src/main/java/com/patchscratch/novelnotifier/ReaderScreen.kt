@@ -325,6 +325,11 @@ fun ReaderScreen(
     var translating by remember(target) { mutableStateOf(false) }
     var translateError by remember(target) { mutableStateOf("") }
     var showTranslation by remember { mutableStateOf(true) }
+    // Hand-edit markers for [translation] (Wayne, 2026-11-28): a paragraph
+    // the user corrected is never overwritten by a re-translate.
+    var translationMeta by remember(target) { mutableStateOf<TranslationEdits.Meta?>(null) }
+    // Paragraph being corrected in the edit dialog.
+    var editingIndex by remember(target) { mutableStateOf<Int?>(null) }
     // Long-press Japanese dictionary (Settings toggle; first enable unpacks
     // the JMdict asset — the toggle blocks until that finishes).
     var jaDictOn by remember(target) { mutableStateOf(prefs.getBoolean("ja_dict_on", false)) }
@@ -454,9 +459,59 @@ fun ReaderScreen(
     }
 
     val xlateKey = prefs.getString("xlate_key", "").orEmpty()
+    // --- hand corrections (Wayne, 2026-11-28) --------------------------------
+    // Declared above startTranslate: it uses localBookChapter() too, and a
+    // local function must be declared before its call sites.
+
+    /** <bookId, chapterIndex> for a locallib:// chapter URL; null for site chapters. */
+    fun localBookChapter(): Pair<String, Int>? {
+        if (!chapter.url.startsWith("locallib://")) return null
+        val parts = chapter.url.removePrefix("locallib://").split("/")
+        val bookId = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return null
+        return parts.getOrNull(1)?.toIntOrNull()?.let { bookId to it }
+    }
+
+    /**
+     * Save a corrected paragraph — or, with null, lift its mark so the next
+     * translate may replace it — then show what the store kept.
+     */
+    fun applyTranslationEdit(index: Int, text: String?) {
+        scope.launch {
+            val kept = withContext(Dispatchers.IO) {
+                val local = localBookChapter()
+                if (local != null) {
+                    val (bookId, ci) = local
+                    val paragraphs = if (text == null) {
+                        LocalTranslationStore.clearEdit(context, bookId, ci, index)
+                    } else {
+                        LocalTranslationStore.edit(context, bookId, ci, index, text)
+                    }
+                    paragraphs?.let {
+                        TranslationEdits.Merged(
+                            it, LocalTranslationStore.meta(context, bookId, ci) ?: TranslationEdits.Meta(emptyList(), emptyList())
+                        )
+                    }
+                } else {
+                    if (text == null) {
+                        EpubStore.clearTranslationEdit(context, target.seriesTitle, target.seriesUrl, chapter.url, index)
+                    } else {
+                        EpubStore.editTranslation(context, target.seriesTitle, target.seriesUrl, chapter.url, index, text)
+                    }
+                    EpubStore.readTranslation(context, target.seriesUrl, chapter.url)
+                }
+            }
+            if (kept == null) {
+                DebugLog.log("XLATE", "could not save an edit for paragraph $index of ${chapter.url.take(60)}")
+            } else {
+                translation = kept.paragraphs
+                translationMeta = kept.meta
+            }
+        }
+    }
+
     // Shared by first translation and re-translate: runs the
-    // chapter through the endpoint, overwrites the stored one,
-    // then auto-refines the series lock files.
+    // chapter through the endpoint, stores the result (a corrected
+    // paragraph keeps its text), then auto-refines the series lock files.
     fun startTranslate() {
         val extract = extractResult ?: return
         if (extract.paragraphs.isEmpty() || xlateKey.isBlank()) return
@@ -490,22 +545,20 @@ fun ReaderScreen(
             translating = false
             if (result != null) {
                 DebugLog.log("XLATE", "chapter translated OK: ${result.size} paragraphs")
-                translation = result
                 translateError = ""
                 showTranslation = true
                 // Persist alongside the original — store the
                 // original first if it isn't in the book yet.
                 // Local-library chapters save into their own sidecar
                 // store (v3.0.1); epub files are never rewritten.
-                // putMerged: a paragraph the user corrected keeps its text.
+                // A paragraph the user corrected keeps its text, so what the
+                // reader shows afterwards is what the store kept: read it
+                // back instead of trusting the raw reply.
+                var kept: TranslationEdits.Merged? = null
                 withContext(Dispatchers.IO) {
-                    if (chapter.url.startsWith("locallib://")) {
-                        val parts = chapter.url.removePrefix("locallib://").split("/")
-                        parts.getOrNull(0)?.let { bid ->
-                            parts.getOrNull(1)?.toIntOrNull()?.let { ci ->
-                                LocalTranslationStore.putMerged(context, bid, ci, result)
-                            }
-                        }
+                    val local = localBookChapter()
+                    if (local != null) {
+                        kept = LocalTranslationStore.putMerged(context, local.first, local.second, result)
                     } else {
                         val stored = EpubStore.setTranslation(
                             context, target.seriesTitle, target.seriesUrl, chapter.url, result
@@ -519,10 +572,13 @@ fun ReaderScreen(
                                 context, target.seriesTitle, target.seriesUrl, chapter.url, result
                             )
                         }
+                        kept = EpubStore.readTranslation(context, target.seriesUrl, chapter.url)
                         epubCount = EpubStore.storedCount(context, target.seriesUrl)
                         translatedCount = EpubStore.translatedCount(context, target.seriesUrl)
                     }
                 }
+                translation = kept?.paragraphs ?: result
+                translationMeta = kept?.meta
                 // Auto-refine the series lock files with this
                 // chapter's context (novel-mill's missing piece).
                 if (prefs.getBoolean("xlate_auto_refine", true)) {
@@ -540,10 +596,11 @@ fun ReaderScreen(
         }
     }
     LaunchedEffect(chapter.url, extractTick) {
-        translation = withContext(Dispatchers.IO) {
-            EpubStore.readAllStoredDocs(context, target.seriesUrl)
-                .firstOrNull { it.url == chapter.url }?.translation
+        val stored = withContext(Dispatchers.IO) {
+            EpubStore.readTranslation(context, target.seriesUrl, chapter.url)
         }
+        translation = stored?.paragraphs
+        translationMeta = stored?.meta
     }
 
     val showText = viewMode == READER_VIEW_TEXT && extractResult != null
@@ -947,10 +1004,11 @@ fun ReaderScreen(
             viewMode = READER_VIEW_TEXT
             extractResult = storedForOffline
             // Stored translations ride along immediately.
-            translation = withContext(Dispatchers.IO) {
-                EpubStore.readAllStoredDocs(context, target.seriesUrl)
-                    .firstOrNull { it.url == chapter.url }?.translation
+            val stored = withContext(Dispatchers.IO) {
+                EpubStore.readTranslation(context, target.seriesUrl, chapter.url)
             }
+            translation = stored?.paragraphs
+            translationMeta = stored?.meta
             return@LaunchedEffect
         }
         servingStored = false
@@ -988,6 +1046,7 @@ fun ReaderScreen(
                 // interleaved view, TTS and re-translate all work on local
                 // books exactly like site books.
                 translation = LocalTranslationStore.get(context, bookId, idx)
+                translationMeta = LocalTranslationStore.meta(context, bookId, idx)
                 // Persist read position for the detail's Next Chapter.
                 prefs.edit { putInt("local_pos_$bookId", idx + 1) }
                 return@LaunchedEffect
@@ -1598,6 +1657,24 @@ fun ReaderScreen(
             )
         }
 
+
+        // ---- Correct one translated paragraph (Wayne, 2026-11-28) --------------
+        editingIndex?.let { i ->
+            TranslationEditDialog(
+                original = extractResult?.paragraphs?.getOrNull(i).orEmpty(),
+                current = translation?.getOrNull(i).orEmpty(),
+                edited = translationMeta?.edited?.getOrNull(i) == true,
+                onSave = { text ->
+                    editingIndex = null
+                    applyTranslationEdit(i, text.trim())
+                },
+                onUseMachineAgain = {
+                    editingIndex = null
+                    applyTranslationEdit(i, null)
+                },
+                onDismiss = { editingIndex = null }
+            )
+        }
 
         // ---- Translation submenu (Wayne, 2026-10-21) ------------------------
         if (showTranslationMenu) {
@@ -2285,7 +2362,9 @@ fun ReaderScreen(
                         // AI translation renders directly under its source
                         // paragraph (same order enforced by the JSON-array
                         // contract); slightly dimmed to keep the original
-                        // visually primary.
+                        // visually primary. Tap it to correct a mistake
+                        // (Wayne, 2026-11-28) — a saved correction is kept
+                        // when the chapter is translated again.
                         if (showEn && xlateLayout != "jp") {
                             Text(
                                 text = en,
@@ -2293,7 +2372,10 @@ fun ReaderScreen(
                                 fontSize = fontSize.sp,
                                 lineHeight = (fontSize * 1.6).sp,
                                 fontFamily = if (serif) FontFamily.Serif else FontFamily.Default,
-                                modifier = Modifier.padding(bottom = 12.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { editingIndex = i }
+                                    .padding(bottom = 12.dp)
                             )
                         }
                     }
