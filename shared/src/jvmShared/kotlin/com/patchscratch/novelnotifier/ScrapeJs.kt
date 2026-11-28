@@ -886,13 +886,25 @@ fun chapterExtractJs(wanted: String = "", seriesTitle: String = ""): String = ""
     // paragraph text, start there; scoring stays the fallback for everything
     // else. Selectors verified per platform reports 2026-10-11; validate any
     // new host before adding to this list.
-    var KNOWN_SELECTORS = ['div.js-episode-body', 'div.chapter-inner', '.cha-words', '.novel-content',
-      '#chr-content', '.chapter-content', '#chapter-c', '.post-content',
-      '.entry-content', 'article', '#novelBody',
+    // The FIRST accepted selector wins, so a platform's own text container
+    // must stand AHEAD of the generic ones. Syosetu's renewed template
+    // (2026-11-29, live on ncode n2110nb / n2267be / n4830bu — no
+    // #novel_honbun any more) wraps its text in <article>; with `article`
+    // ahead in this list it took the page, and the catalog guard below then
+    // read a dialogue-heavy chapter (222 <p> rows, 3 long) as a listing and
+    // refused it with a bare FAIL.
+    var KNOWN_SELECTORS = [
+      // Syosetu's renewed text. The text, its preface and its afterword all
+      // carry js-novel-text, and a preface sits ABOVE the text, so both
+      // modifiers are excluded.
+      '.js-novel-text:not(.p-novel__text--preface):not(.p-novel__text--afterword)',
       // JP natives (deterministic beats ancestor scoring; the shared image
-      // walk rides whichever container wins): Syosetu + R18 sisters,
-      // Kakuyomu's site body.
-      '#novel_honbun', 'div.widget-episodeBody'];
+      // walk rides whichever container wins): Syosetu's former template +
+      // R18 sisters, Kakuyomu's site body.
+      '#novel_honbun', 'div.widget-episodeBody',
+      'div.js-episode-body', 'div.chapter-inner', '.cha-words', '.novel-content',
+      '#chr-content', '.chapter-content', '#chapter-c', '.post-content',
+      '.entry-content', 'article', '#novelBody'];
     var best = null;
     var bestScore = 0;
     for (var ks = 0; ks < KNOWN_SELECTORS.length && !best; ks++) {
@@ -1251,9 +1263,11 @@ function landingHop() {
     // measure <p> rows, not the emitted out[]. Plenty of rows with a
     // collapsed long-prose share = a listing, not a chapter — refuse it.
     // JP-native containers are exempt (dialogue chapters are legitimately
-    // mostly short lines), as are image-led chapters.
+    // mostly short lines), as are image-led chapters. Must name every
+    // JP container in KNOWN_SELECTORS — a missing one is how Syosetu's
+    // renewed template refused its own chapters (2026-11-29).
     if (imgs.length === 0 &&
-        !best.matches('#novel_honbun, .widget-episodeBody, div.js-episode-body')) {
+        !best.matches('#novel_honbun, .js-novel-text, .widget-episodeBody, div.js-episode-body')) {
       var gp, cps2 = best.querySelectorAll('p'), cvis2 = 0, clong2 = 0;
       for (gp = 0; gp < cps2.length; gp++) {
         var gt = (cps2[gp].innerText || '').trim();
