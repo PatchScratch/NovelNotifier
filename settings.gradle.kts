@@ -24,3 +24,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "NovelNotifier"
 include(":app")
+// Code shared by the Android app and the desktop app (Wayne's cross-platform
+// plan, 2026-11-28). Android is primary: this module never changes app behaviour.
+include(":shared")

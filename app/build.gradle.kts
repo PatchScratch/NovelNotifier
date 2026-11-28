@@ -135,4 +135,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.coil.compose)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // Code shared with the desktop app (Wayne's cross-platform plan, 2026-11-28).
+    // Android is primary: the module is a no-behaviour-change home for logic
+    // that was already in :app.
+    implementation(project(":shared"))
 }
