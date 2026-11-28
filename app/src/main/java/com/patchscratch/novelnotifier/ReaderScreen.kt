@@ -497,12 +497,13 @@ fun ReaderScreen(
                 // original first if it isn't in the book yet.
                 // Local-library chapters save into their own sidecar
                 // store (v3.0.1); epub files are never rewritten.
+                // putMerged: a paragraph the user corrected keeps its text.
                 withContext(Dispatchers.IO) {
                     if (chapter.url.startsWith("locallib://")) {
                         val parts = chapter.url.removePrefix("locallib://").split("/")
                         parts.getOrNull(0)?.let { bid ->
                             parts.getOrNull(1)?.toIntOrNull()?.let { ci ->
-                                LocalTranslationStore.put(context, bid, ci, result)
+                                LocalTranslationStore.putMerged(context, bid, ci, result)
                             }
                         }
                     } else {

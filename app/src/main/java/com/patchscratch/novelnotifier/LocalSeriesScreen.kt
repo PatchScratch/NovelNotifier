@@ -604,7 +604,9 @@ private suspend fun bulkTranslateSeries(
                 )
             }.getOrNull()
             if (result == null) return null
-            LocalTranslationStore.put(context, v.id, idx, result)
+            // Bulk only reaches chapters with no translation yet; putMerged
+            // keeps that true for hand-edited paragraphs too.
+            LocalTranslationStore.putMerged(context, v.id, idx, result)
             translated++
             onProgress(done, total)
         }
