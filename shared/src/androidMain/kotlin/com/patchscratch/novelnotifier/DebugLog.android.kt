@@ -14,8 +14,12 @@ import java.util.Locale
  * fired and on what URL, scrape outcomes (rows parsed, covers found), Coil
  * image failures, prefetch progress, RSS errors. Keep entries one line so
  * the file greps well. No-op until DebugLog.init(context) runs.
+ *
+ * Android half of the platform-split logger (the expect declaration and the
+ * reason for two overloads live in commonMain). The body is the original
+ * :app object, unchanged — it moved into :shared so shared code can log.
  */
-object DebugLog {
+actual object DebugLog {
     private const val MAX_BYTES = 512 * 1024
     private val lock = Any()
     private var logFile: File? = null
@@ -27,7 +31,9 @@ object DebugLog {
         }
     }
 
-    fun log(tag: String, message: String, error: Throwable? = null) {
+    actual fun log(tag: String, message: String) = log(tag, message, null)
+
+    actual fun log(tag: String, message: String, error: Throwable?) {
         // logcat mirror: release builds can't be run-as'd, but `adb logcat
         // -s NovelNotifier` always works — the only live window we have into
         // on-device flows (bulk ToC debugging 2026-10-11).
