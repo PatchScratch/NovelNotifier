@@ -152,6 +152,12 @@ object BackupManager {
             context.filesDir.resolve("covers_ai").listFiles().orEmpty().forEach {
                 put("data/covers_ai/${it.name}", it.readBytes())
             }
+            // Library-book translations that carry hand corrections (Wayne,
+            // 2026-11-28). Machine output alone is regenerable and stays out,
+            // as before; a correction is the user's own work and is not.
+            context.filesDir.resolve("local_translations").listFiles().orEmpty()
+                .filter { it.isFile && it.name.endsWith(".json") && TranslationSidecar.hasAnyEdits(it) }
+                .forEach { put("data/local_translations/${it.name}", it.readBytes()) }
         }
         DebugLog.log("BACKUP", "exported ${manifest.optJSONObject("counts")}")
         }.getOrElse { e ->
@@ -257,6 +263,20 @@ object BackupManager {
                         val target = context.filesDir.resolve("covers_ai").apply { mkdirs() }
                             .resolve(name.substringAfterLast('/'))
                         target.writeBytes(zip.readBytes())
+                    }
+                    name.startsWith("data/local_translations/") -> {
+                        // Read the entry ONCE (a second read returns empty).
+                        // Folded into whatever this device already holds:
+                        // chapters it lacks are added, nothing is deleted.
+                        val incoming = zip.readBytes().toString(Charsets.UTF_8)
+                        val fileName = name.substringAfterLast('/')
+                        if (fileName.endsWith(".json")) {
+                            val written = TranslationSidecar.mergeInto(
+                                context.filesDir.resolve("local_translations"),
+                                fileName.removeSuffix(".json"), incoming
+                            )
+                            if (written > 0) restoredFiles++
+                        }
                     }
                 }
                 zip.closeEntry()
