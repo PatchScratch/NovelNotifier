@@ -1,0 +1,138 @@
+package com.patchscratch.novelnotifier
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Chapter translations for LOCAL LIBRARY books: JSON sidecars beside the
+ * epubs, which are never rewritten (linked originals stay untouched).
+ *
+ *   <dir>/<bookId>.json → { "<chapter>": [paragraphs],
+ *                           "<chapter>:meta": { "e": [edited…], "t": [time…] } }
+ *
+ * The ":meta" key appears only once a paragraph has been edited by hand;
+ * sidecars written before edits existed carry plain arrays and read as before.
+ *
+ * File-based so the Android app (filesDir) and the desktop share one
+ * implementation. All read-modify-write cycles run under one lock and are
+ * written whole-or-nothing.
+ */
+object TranslationSidecar {
+
+    private val lock = Any()
+    private const val META_SUFFIX = ":meta"
+
+    fun file(dir: File, bookId: String): File = File(dir, "$bookId.json")
+
+    fun get(dir: File, bookId: String, chapterIndex: Int): List<String>? = synchronized(lock) {
+        paragraphs(read(file(dir, bookId)), chapterIndex)
+    }
+
+    fun meta(dir: File, bookId: String, chapterIndex: Int): TranslationEdits.Meta? = synchronized(lock) {
+        metaOf(read(file(dir, bookId)), chapterIndex)
+    }
+
+    fun has(dir: File, bookId: String, chapterIndex: Int): Boolean =
+        get(dir, bookId, chapterIndex) != null
+
+    /** Store fresh machine output for a chapter, keeping hand-edited paragraphs. */
+    fun putMerged(dir: File, bookId: String, chapterIndex: Int, fresh: List<String>): TranslationEdits.Merged =
+        synchronized(lock) {
+            val f = file(dir, bookId)
+            val root = read(f) ?: JSONObject()
+            val merged = TranslationEdits.merge(paragraphs(root, chapterIndex), metaOf(root, chapterIndex), fresh)
+            write(f, root, chapterIndex, merged)
+            merged
+        }
+
+    /** Correct one paragraph by hand. Null when the chapter has no translation to edit. */
+    fun edit(
+        dir: File, bookId: String, chapterIndex: Int, index: Int, text: String,
+        now: Long = System.currentTimeMillis()
+    ): List<String>? = synchronized(lock) {
+        update(dir, bookId, chapterIndex) { p, m -> TranslationEdits.withEdit(p, m, index, text, now) }
+    }
+
+    /** Lift the mark on one paragraph; the text stays until the next translate. */
+    fun clearEdit(dir: File, bookId: String, chapterIndex: Int, index: Int): List<String>? = synchronized(lock) {
+        update(dir, bookId, chapterIndex) { p, m -> TranslationEdits.withoutEdit(p, m, index) }
+    }
+
+    /** How many chapters of the book carry a translation (menu coverage). */
+    fun translatedCount(dir: File, bookId: String, chapterCount: Int): Int = synchronized(lock) {
+        val root = read(file(dir, bookId)) ?: return 0
+        chapterKeys(root).count().coerceAtMost(chapterCount)
+    }
+
+    fun deleteBook(dir: File, bookId: String) {
+        runCatching { file(dir, bookId).delete() }
+    }
+
+    /** True when any chapter of this sidecar carries a hand edit. */
+    fun hasAnyEdits(file: File): Boolean {
+        val root = read(file) ?: return false
+        return chapterKeys(root).any { metaOf(root, it.toInt())?.anyEdited == true }
+    }
+
+    /**
+     * Restore: fold a backup's sidecar into the device's own. Never deletes.
+     * A chapter the device lacks is added; one it already holds wins, unless
+     * it has no hand edits and the backup's copy does. Returns chapters written.
+     */
+    fun mergeInto(dir: File, bookId: String, incomingJson: String): Int = synchronized(lock) {
+        val incoming = runCatching { JSONObject(incomingJson) }.getOrNull() ?: return 0
+        val f = file(dir, bookId)
+        val root = read(f) ?: JSONObject()
+        var written = 0
+        for (key in chapterKeys(incoming)) {
+            val index = key.toInt()
+            val incomingParagraphs = paragraphs(incoming, index) ?: continue
+            val incomingMeta = metaOf(incoming, index)
+            val mine = paragraphs(root, index)
+            val take = mine == null ||
+                (metaOf(root, index)?.anyEdited != true && incomingMeta?.anyEdited == true)
+            if (!take) continue
+            write(f, root, index, TranslationEdits.Merged(incomingParagraphs, incomingMeta ?: TranslationEdits.Meta(emptyList(), emptyList())))
+            written++
+        }
+        return written
+    }
+
+    // --- internals -----------------------------------------------------------
+
+    private fun update(
+        dir: File, bookId: String, chapterIndex: Int,
+        transform: (List<String>, TranslationEdits.Meta?) -> TranslationEdits.Merged
+    ): List<String>? {
+        val f = file(dir, bookId)
+        val root = read(f) ?: return null
+        val previous = paragraphs(root, chapterIndex) ?: return null
+        val merged = transform(previous, metaOf(root, chapterIndex))
+        write(f, root, chapterIndex, merged)
+        return merged.paragraphs
+    }
+
+    private fun read(f: File): JSONObject? =
+        if (!f.isFile) null else runCatching { JSONObject(f.readText()) }.getOrNull()
+
+    /** Chapter keys only — never the ":meta" companions. */
+    private fun chapterKeys(root: JSONObject): List<String> =
+        root.keys().asSequence().filter { !it.endsWith(META_SUFFIX) && root.optJSONArray(it) != null }.toList()
+
+    private fun paragraphs(root: JSONObject?, chapterIndex: Int): List<String>? =
+        root?.optJSONArray(chapterIndex.toString())?.let { a -> (0 until a.length()).map { a.optString(it) } }
+
+    private fun metaOf(root: JSONObject?, chapterIndex: Int): TranslationEdits.Meta? =
+        root?.optJSONObject(chapterIndex.toString() + META_SUFFIX)?.let { TranslationEdits.metaFromJsonObject(it) }
+
+    private fun write(f: File, root: JSONObject, chapterIndex: Int, merged: TranslationEdits.Merged) {
+        root.put(chapterIndex.toString(), JSONArray(merged.paragraphs))
+        if (merged.meta.anyEdited) {
+            root.put(chapterIndex.toString() + META_SUFFIX, TranslationEdits.metaToJsonObject(merged.meta))
+        } else {
+            root.remove(chapterIndex.toString() + META_SUFFIX)
+        }
+        TranslationEdits.writeTextAtomic(f, root.toString())
+    }
+}
