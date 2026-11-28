@@ -87,7 +87,11 @@ fun LocalBookDetail(
                 seriesTitle = b.title,
                 seriesUrl = "locallib://$bookId",
                 chapters = target,
-                startIndex = index.coerceIn(0, target.lastIndex)
+                startIndex = index.coerceIn(0, target.lastIndex),
+                // Stored under the volume's own key, but a volume that
+                // belongs to a series shares that series' lock files with
+                // its series page's Translate-all (TranslationKeys).
+                lockSeriesKey = mySeries?.let { TranslationKeys.librarySeries(it.id) } ?: ""
             )
         )
     }

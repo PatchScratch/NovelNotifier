@@ -62,13 +62,27 @@ class RouterTest {
     }
 
     @Test
-    fun `xlate files sits above the reader`() {
+    fun `xlate files sits above the reader and names the series it edits`() {
         val r = Router()
         r.push(Route.Reader)
-        r.push(Route.XlateFiles)
-        assertEquals(Route.XlateFiles, r.top)
+        r.push(Route.XlateFiles("locallib://series/s1", "Slayers"))
+        assertEquals(Route.XlateFiles("locallib://series/s1", "Slayers"), r.top)
         r.pop()
         assertEquals(Route.Reader, r.top)
+    }
+
+    @Test
+    fun `xlate files opened from a series page returns to that page`() {
+        // No reader is involved: the route itself carries the series, so
+        // the editor can never show what the reader last had open.
+        val r = Router()
+        r.push(Route.SyosetuLibrary(""))
+        r.push(Route.SyosetuDetail("https://ncode.syosetu.com/n2110n/"))
+        r.push(Route.XlateFiles("https://ncode.syosetu.com/n2110n/", "七歳の王子付き侍女は見た！"))
+        val top = r.top as Route.XlateFiles
+        assertEquals("https://ncode.syosetu.com/n2110n/", top.seriesKey)
+        r.pop()
+        assertEquals(Route.SyosetuDetail("https://ncode.syosetu.com/n2110n/"), r.top)
     }
 
     @Test

@@ -21,20 +21,21 @@ import androidx.compose.foundation.verticalScroll
 
 /**
  * Editor for the novel-mill-style translation lock files
- * (filesDir/xlate/…/prompt.txt, glossary.txt, voices.txt). Opened with a
- * series from the reader (edits that series' layer plus the global one) or
- * without one from Settings (global only). Saves are immediate file writes,
- * so the next chapter translation picks them up.
+ * (filesDir/xlate/…/prompt.txt, glossary.txt, voices.txt). Opened for one
+ * series — from the reader, or from a series page (Route.XlateFiles names
+ * the series, so this never shows a stale reader target). A blank key
+ * edits the global layer only. Saves are immediate file writes, so the
+ * next chapter translation picks them up.
  */
 @Composable
 fun XlateFilesScreen(
     context: android.content.Context,
-    seriesUrl: String,
+    seriesKey: String,
     seriesTitle: String,
     onBack: () -> Unit
 ) {
     val global = XlateStack.dir(context)
-    val series = if (seriesUrl.isBlank()) null else XlateStack.seriesDir(context, seriesUrl)
+    val series = if (seriesKey.isBlank()) null else XlateStack.seriesDir(context, seriesKey)
 
     var gPrompt by remember { mutableStateOf(XlateStack.read(global.resolve(XlateStack.PROMPT))) }
     var gGlossary by remember { mutableStateOf(XlateStack.read(global.resolve(XlateStack.GLOSSARY))) }

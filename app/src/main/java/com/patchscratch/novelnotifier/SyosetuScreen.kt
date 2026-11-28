@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
@@ -447,6 +448,8 @@ fun SyosetuDiscoverBody(
 fun SyosetuDetailScreen(
     novel: SyosetuNovel,
     onOpenReader: (chapters: List<Release>, startIndex: Int) -> Unit,
+    // Lock-file editor for this series — the same key the reader gets.
+    onOpenXlateFiles: () -> Unit = {},
     onBack: () -> Unit = {},
     // Bookmark management (site write-back, NU-style CHANGE LIST parity):
     // non-null category = this series is bookmarked with that 分類 name.
@@ -607,6 +610,14 @@ SeriesDetailState(
             // JP-native content: metadata translation always on
             translateMeta = true,
             seriesUrl = novel.url,
+            // Beside the metadata-translation toggle: the series' prompt,
+            // glossary and voice files, without opening a chapter first.
+            menuExtra = { closeMenu ->
+                DropdownMenuItem(
+                    text = { Text(t("Translation files (prompt/glossary/voices)…", "翻訳ファイル（プロンプト/用語集/声）…")) },
+                    onClick = { closeMenu(); onOpenXlateFiles() }
+                )
+            },
             onBack = onBack,
             coverUrl = "",
             coverSeriesUrl = novel.url,

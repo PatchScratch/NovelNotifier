@@ -257,15 +257,12 @@ fun NovelApp(
     androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
     // Only one screen is composed at a time: the top of the router stack.
     when (val route = router.top) {
-        Route.XlateFiles -> {
-            val target = readerVm.target
-            if (target != null) XlateFilesScreen(
-                context = context,
-                seriesUrl = target.seriesUrl,
-                seriesTitle = target.seriesTitle,
-                onBack = { router.pop() }
-            )
-        }
+        is Route.XlateFiles -> XlateFilesScreen(
+            context = context,
+            seriesKey = route.seriesKey,
+            seriesTitle = route.seriesTitle,
+            onBack = { router.pop() }
+        )
 
         Route.Reader -> {
             val target = readerVm.target
@@ -278,7 +275,9 @@ fun NovelApp(
                         readerVm.close()
                         router.pop()
                     },
-                    onOpenXlateFiles = { router.push(Route.XlateFiles) },
+                    onOpenXlateFiles = {
+                        router.push(Route.XlateFiles(target.lockKey, target.seriesTitle))
+                    },
                     shioriPos = shioriPos,
                     onShioriAuto = { ep ->
                         shioriBm?.let { syosetu.updateShioriAuto(it, ep) }
@@ -445,6 +444,8 @@ fun NovelApp(
                     kakuyomu.closeDetail()
                     router.pop()
                 },
+                // Same key the reader gets for this work — one set of files.
+                onOpenXlateFiles = { router.push(Route.XlateFiles(work.url, work.title)) },
                 onOpenReader = { chapters, startAt ->
                     readerVm.open(
                         ReaderTarget(
@@ -488,6 +489,8 @@ fun NovelApp(
                     syosetu.closeDetail()
                     router.pop()
                 },
+                // Same key the reader gets for this novel — one set of files.
+                onOpenXlateFiles = { router.push(Route.XlateFiles(novel.url, novel.title)) },
                 onOpenReader = { chapters, startAt ->
                     readerVm.open(
                         ReaderTarget(
@@ -590,7 +593,8 @@ fun NovelApp(
             onOpenReader = { target ->
                 readerVm.open(target)
                 router.push(Route.Reader)
-            }
+            },
+            onOpenXlateFiles = { key, title -> router.push(Route.XlateFiles(key, title)) }
         )
 
         is Route.LocalDetail -> LocalBookDetail(
@@ -622,6 +626,8 @@ fun NovelApp(
                     val created = alp.categories.cats.lastOrNull()
                     if (created != null) alp.moveToCategory(workId, created.id)
                 },
+                // Same key the reader gets for this work — one set of files.
+                onOpenXlateFiles = { router.push(Route.XlateFiles(w.url, w.title)) },
                 onOpenReader = { chapters, startAt ->
                     readerVm.open(
                         ReaderTarget(

@@ -12,7 +12,8 @@ import androidx.compose.runtime.setValue
  *
  * Only one screen composes at a time: the TOP of the stack. Back pops.
  * The historical ordering rules are preserved:
- * - Reader is the topmost surface; XlateFiles sits above it.
+ * - Reader is the topmost surface; XlateFiles sits above whatever opened
+ *   it — the reader, or a series page.
  * - NU login overlays whatever was below it; its Cancel re-opens Settings.
  * - Syosetu/Kakuyomu login replace Settings (Settings closes first, or it
  *   swallows the navigation — the when-block composed Settings earlier).
@@ -60,7 +61,12 @@ sealed interface Route {
     data object KakuyomuLogin : Route
     data object AlpLogin : Route
     data object Reader : Route
-    data object XlateFiles : Route
+    /**
+     * Lock-file editor for one series (prompt / glossary / voices). Names
+     * the series itself, so it never depends on what the reader last had
+     * open: it is pushed from the reader and from the JP series pages.
+     */
+    data class XlateFiles(val seriesKey: String, val seriesTitle: String) : Route
 }
 
 class Router(initial: List<Route> = listOf(Route.Home)) {

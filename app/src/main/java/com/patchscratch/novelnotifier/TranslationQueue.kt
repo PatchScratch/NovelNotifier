@@ -42,7 +42,12 @@ object TranslationQueue {
         cancelled = true
     }
 
-    fun start(context: Context, seriesTitle: String, seriesUrl: String) {
+    /**
+     * [seriesUrl] names the STORED chapters; [lockKey] names the series'
+     * lock files and differs only for a library volume that belongs to a
+     * series (see TranslationKeys).
+     */
+    fun start(context: Context, seriesTitle: String, seriesUrl: String, lockKey: String = seriesUrl) {
         if (isRunning(seriesUrl)) return
         cancelled = false
         val appContext = context.applicationContext
@@ -61,7 +66,7 @@ object TranslationQueue {
             _state.value = Progress(seriesUrl, seriesTitle, 0, pending.size, stored, true)
             DebugLog.log("XLATE", "bulk start: ${pending.size} of ${stored} stored chapters pending")
             var done = 0
-            var locks = XlateStack.load(appContext, seriesUrl)
+            var locks = XlateStack.load(appContext, lockKey)
             for (doc in pending) {
                 if (cancelled) break
                 val result = try {
@@ -85,14 +90,14 @@ object TranslationQueue {
                     EpubStore.setTranslation(appContext, seriesTitle, seriesUrl, doc.url, result)
                     if (prefs.getBoolean("xlate_auto_refine", true)) {
                         XlateStack.refineAfterChapter(
-                            appContext, seriesUrl, doc.paragraphs, result,
+                            appContext, lockKey, doc.paragraphs, result,
                             prefs.getString("xlate_endpoint", "https://openrouter.ai/api/v1").orEmpty(),
                             key,
                             prefs.getString("xlate_model", "openai/gpt-4.1-mini").orEmpty(),
                             prefs.getString("xlate_temp", "0.3")?.toDoubleOrNull() ?: 0.3
                         )
                         // the lock files grew — reload for the next chapter
-                        locks = XlateStack.load(appContext, seriesUrl)
+                        locks = XlateStack.load(appContext, lockKey)
                     }
                 }
                 done++

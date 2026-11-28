@@ -44,7 +44,9 @@ fun LocalSeriesScreen(
     seriesId: String,
     onBack: () -> Unit,
     onOpenBook: (LocalLibraryStore.LocalBook) -> Unit,
-    onOpenReader: (ReaderTarget) -> Unit
+    onOpenReader: (ReaderTarget) -> Unit,
+    /** Lock-file editor for the series this page shows: its key and title. */
+    onOpenXlateFiles: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val prefs = context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE)
@@ -130,7 +132,7 @@ fun LocalSeriesScreen(
         onOpenReader(
             ReaderTarget(
                 seriesTitle = s.name,
-                seriesUrl = "locallib://series/${s.id}",
+                seriesUrl = TranslationKeys.librarySeries(s.id),
                 chapters = nextTitles.mapIndexed { i, title ->
                     Release(chapter = title, group = "", date = "", url = "locallib://${v.id}/$i")
                 },
@@ -143,7 +145,7 @@ fun LocalSeriesScreen(
 
     SeriesDetailScreen(
         state = SeriesDetailState(
-            seriesUrl = "locallib://series/${s.id}",
+            seriesUrl = TranslationKeys.librarySeries(s.id),
             onBack = onBack,
             // Breadcrumb: the library this series lives in.
             crumbLabel = LocalLibraryStore.library(context, libraryId)?.name.orEmpty(),
@@ -254,6 +256,11 @@ fun LocalSeriesScreen(
                 DropdownMenuItem(
                     text = { Text(t("Translate all chapters…", "全話を翻訳…")) },
                     onClick = { closeMenu(); showTranslateAll = true }
+                )
+                // The files Translate-all and every volume's reader share.
+                DropdownMenuItem(
+                    text = { Text(t("Translation files (prompt/glossary/voices)…", "翻訳ファイル（プロンプト/用語集/声）…")) },
+                    onClick = { closeMenu(); onOpenXlateFiles(TranslationKeys.librarySeries(s.id), s.name) }
                 )
                 // Series cover: pin any volume's cover (or back to vol 1).
                 if (volumes.size > 1) {
@@ -538,7 +545,7 @@ private suspend fun translateSeriesMeta(
 ): String? {
     val key = prefs.getString("xlate_key", "").orEmpty()
     if (key.isBlank()) return null
-    val locks = XlateStack.load(context, "locallib://series/${s.id}")
+    val locks = XlateStack.load(context, TranslationKeys.librarySeries(s.id))
     val result = runCatching {
         TranslationClient.translate(
             endpointBase = prefs.getString("xlate_endpoint", "https://openrouter.ai/api/v1").orEmpty(),
@@ -573,7 +580,7 @@ private suspend fun bulkTranslateSeries(
     val endpointBase = prefs.getString("xlate_endpoint", "https://openrouter.ai/api/v1").orEmpty()
     val model = prefs.getString("xlate_model", "openai/gpt-4.1-mini").orEmpty()
     val temp = prefs.getString("xlate_temp", "0.3")?.toDoubleOrNull() ?: 0.3
-    val locks = XlateStack.load(context, "locallib://series/$seriesId")
+    val locks = XlateStack.load(context, TranslationKeys.librarySeries(seriesId))
     val volumes = LocalLibraryStore.seriesVolumesOf(context, seriesId)
     val total = volumes.sumOf { it.chapterCount }
     var done = 0

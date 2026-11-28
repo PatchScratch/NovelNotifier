@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +38,8 @@ fun AlphaPolisDetailScreen(
     readPos: Int,
     onSetReadPos: (Int) -> Unit,
     onOpenReader: (chapters: List<Release>, startIndex: Int) -> Unit,
+    // Lock-file editor for this series — the same key the reader gets.
+    onOpenXlateFiles: () -> Unit = {},
     onBack: () -> Unit = {},
     // Viewer-ToC (dispOrder + per-account availability) from the chapter
     // pages' app-cover-data windows — drives release ordering + padlocks.
@@ -132,6 +135,14 @@ fun AlphaPolisDetailScreen(
             // JP-native content: metadata translation always on
             translateMeta = true,
             seriesUrl = work.url,
+            // Beside the metadata-translation toggle: the series' prompt,
+            // glossary and voice files, without opening a chapter first.
+            menuExtra = { closeMenu ->
+                DropdownMenuItem(
+                    text = { Text(t("Translation files (prompt/glossary/voices)…", "翻訳ファイル（プロンプト/用語集/声）…")) },
+                    onClick = { closeMenu(); onOpenXlateFiles() }
+                )
+            },
             onBack = onBack,
             coverUrl = detail?.work?.coverUrl ?: work.coverUrl,
             coverSeriesUrl = work.url,

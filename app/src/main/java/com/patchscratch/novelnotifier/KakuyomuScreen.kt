@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -575,6 +576,8 @@ fun KakuyomuDiscoverBody(
 fun KakuyomuDetailScreen(
     work: KakuyomuWork,
     onOpenReader: (chapters: List<Release>, startIndex: Int) -> Unit,
+    // Lock-file editor for this series — the same key the reader gets.
+    onOpenXlateFiles: () -> Unit = {},
     onBack: () -> Unit = {},
     bookmarked: Boolean = false,
     onToggleBookmark: () -> Unit = {},
@@ -675,6 +678,14 @@ fun KakuyomuDetailScreen(
             // JP-native content: metadata translation always on
             translateMeta = true,
             seriesUrl = work.url,
+            // Beside the metadata-translation toggle: the series' prompt,
+            // glossary and voice files, without opening a chapter first.
+            menuExtra = { closeMenu ->
+                DropdownMenuItem(
+                    text = { Text(t("Translation files (prompt/glossary/voices)…", "翻訳ファイル（プロンプト/用語集/声）…")) },
+                    onClick = { closeMenu(); onOpenXlateFiles() }
+                )
+            },
             onBack = onBack,
             coverUrl = work.coverUrl,
             coverSeriesUrl = work.url,

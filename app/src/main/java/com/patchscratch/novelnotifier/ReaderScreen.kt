@@ -96,12 +96,24 @@ import kotlinx.coroutines.withContext
 /** One open reading session. [chapters] must be in reading order (ascending). */
 data class ReaderTarget(
     val seriesTitle: String,
+    /** Storage key: stored chapters, the ToC, per-series reader prefs. */
     val seriesUrl: String,
     val chapters: List<Release>,
     val startIndex: Int,
     /** Series-page metadata for the book's title page; null keeps stored meta. */
-    val meta: EpubStore.BookMeta? = null
-)
+    val meta: EpubStore.BookMeta? = null,
+    /**
+     * The series the translation LOCK FILES belong to, when that is not the
+     * series named by [seriesUrl]; blank means the same one. A library volume
+     * opened from its own page is stored under `locallib://<bookId>` but
+     * shares its series' files with the series page's Translate-all — see
+     * TranslationKeys.
+     */
+    val lockSeriesKey: String = ""
+) {
+    /** The key for every lock-file read or write of this session. */
+    val lockKey: String get() = TranslationKeys.lockKey(seriesUrl, lockSeriesKey)
+}
 
 /**
  * Ad + tracker hosts blocked inside the reader (requests AND navigations).
@@ -521,7 +533,7 @@ fun ReaderScreen(
             // Novel-Mill lock files: series prompt.txt overrides the
             // global one, which overrides the Settings prompt; glossary
             // and voices ride along as ## sections.
-            val locks = XlateStack.load(context, target.seriesUrl)
+            val locks = XlateStack.load(context, target.lockKey)
             val result = try {
                 TranslationClient.translate(
                     endpointBase = prefs.getString("xlate_endpoint", "https://openrouter.ai/api/v1").orEmpty(),
@@ -583,7 +595,7 @@ fun ReaderScreen(
                 // chapter's context (novel-mill's missing piece).
                 if (prefs.getBoolean("xlate_auto_refine", true)) {
                     val refined = XlateStack.refineAfterChapter(
-                        context, target.seriesUrl,
+                        context, target.lockKey,
                         extract.paragraphs, result,
                         prefs.getString("xlate_endpoint", "https://openrouter.ai/api/v1").orEmpty(),
                         xlateKey,
@@ -1747,7 +1759,7 @@ fun ReaderScreen(
                                 onClick = {
                                     showTranslationMenu = false
                                     if (mine?.running == true) TranslationQueue.stop()
-                                    else TranslationQueue.start(context, target.seriesTitle, target.seriesUrl)
+                                    else TranslationQueue.start(context, target.seriesTitle, target.seriesUrl, target.lockKey)
                                 }
                             ) {
                                 Text(
