@@ -1,7 +1,7 @@
 package com.patchscratch.novelnotifier
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -68,6 +68,26 @@ fun TranslationEditDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp)
                 )
+                if (edited) {
+                    // Lives in the body, not beside Cancel: in the button row
+                    // this label starved Cancel of width and it wrapped
+                    // mid-word ("Can cel" — S20+ rig, 2026-11-29).
+                    TextButton(
+                        onClick = onUseMachineAgain,
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text(t("Use machine translation again", "機械翻訳に戻す"))
+                    }
+                    // Lifting the mark changes nothing on screen yet — say so.
+                    Text(
+                        text = t(
+                            "Your correction stays until the chapter is next translated.",
+                            "次にこの話を翻訳するまで、修正はそのまま表示されます。"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         },
         confirmButton = {
@@ -76,14 +96,7 @@ fun TranslationEditDialog(
             }
         },
         dismissButton = {
-            Row {
-                if (edited) {
-                    TextButton(onClick = onUseMachineAgain) {
-                        Text(t("Use machine translation again", "機械翻訳に戻す"))
-                    }
-                }
-                TextButton(onClick = onDismiss) { Text(t("Cancel", "キャンセル")) }
-            }
+            TextButton(onClick = onDismiss) { Text(t("Cancel", "キャンセル")) }
         }
     )
 }
