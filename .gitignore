@@ -18,3 +18,4 @@ local.properties
 .zcode/
 app/libs/*.aar
 .kotlin/
+/companion/dist/
