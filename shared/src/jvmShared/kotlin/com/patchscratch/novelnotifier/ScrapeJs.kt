@@ -761,6 +761,17 @@ fun parseReaderToc(raw: String): ReaderTocHarvest {
 fun chapterExtractJs(wanted: String = "", seriesTitle: String = ""): String = """
 (function() {
   try {
+    // Decision trace for the reader's miss probe (ReaderScreen logs it as
+    // "diag=…"). Every early exit says why, so a bare FAIL on a changed
+    // template is read off the log instead of guessed (2026-11-29: Syosetu
+    // renewed its pages and the reason was invisible from outside).
+    function diag(step, info) {
+      try {
+        window.__nnDiag = (window.__nnDiag || []).slice(-11)
+          .concat(step + (info ? ':' + info : ''));
+      } catch (e) {}
+    }
+
     function nodeVisible(el) {
       var p = el;
       while (p && p !== document.body) {
@@ -829,6 +840,7 @@ fun chapterExtractJs(wanted: String = "", seriesTitle: String = ""): String = ""
         console.log('[NN] stripped ' + hiddenTextStripped + ' hidden text nodes');
       }
     } catch (he) { /* never block extraction on the strip */ }
+    diag('strip', hiddenTextStripped);
 
     // --- anti-scrape decode (font glyph substitution) ----------------------
     // Some hosts (verified: storyseedling.com) ship a custom font whose Latin
@@ -917,6 +929,7 @@ fun chapterExtractJs(wanted: String = "", seriesTitle: String = ""): String = ""
         var cvt = (cps[vp].innerText || '').trim();
         if (cvt.length > 1) { cvis++; cchars += cvt.length; }
       }
+      diag('known', KNOWN_SELECTORS[ks] + ' p=' + cps.length + ' vis=' + cvis + ' chars=' + cchars);
       if (cvis >= 3 && cchars >= 400) { best = cand; bestScore = cchars; }
       // Image-led chapters (illustration episodes, manga-style posts) have
       // little text: a known container with real illustrations still wins.
@@ -938,6 +951,9 @@ fun chapterExtractJs(wanted: String = "", seriesTitle: String = ""): String = ""
       });
       score.forEach(function(v, el) { if (v > bestScore) { best = el; bestScore = v; } });
     }
+    diag('select', best ? (best.id ? '#' + best.id : best.tagName.toLowerCase() + '.' +
+      String(best.className || '').split(' ').slice(0, 3).join('.')) +
+      ' score=' + bestScore + ' p=' + best.querySelectorAll('p').length : 'none');
 
     // --- cover-page detection (Wayne, 2026-10-20) -------------------------
     // Some hosts point the NU chapter link at the site INDEX, not the
@@ -1030,12 +1046,14 @@ fun chapterExtractJs(wanted: String = "", seriesTitle: String = ""): String = ""
         var textHit = !keyHit && wantedRaw.length > 2 &&
           ca.t.toLowerCase().replace(/\s+/g, ' ').indexOf(wantedRaw) >= 0;
         if (keyHit || textHit) {
+          diag('cover', 'direct ' + ca.href + ' key=' + ca.k + ' idx=' + idxChars);
           return 'COVER-DIRECT:' + ca.href + '|w=key ' + ca.k + ' idx=' + idxChars;
         }
       }
       // No wanted match here (or it's this page's own ToC self-link):
       // without real body volume this is a pure index — resolve via ToC.
       if (idxChars < 1200) {
+        diag('cover', (tocLink && tocLink !== location.href) ? 'toc thin' : 'thin idx=' + idxChars);
         if (tocLink && tocLink !== location.href) return 'COVER-TOC:' + tocLink + '|w=thin';
         return 'COVER|w=thin idx=' + idxChars;
       }
@@ -1053,7 +1071,7 @@ fun chapterExtractJs(wanted: String = "", seriesTitle: String = ""): String = ""
       catch (e) { return false; }
     }
 function landingHop() {
-      if (!best) return 'FAIL';
+      if (!best) { diag('hop', 'no container'); return 'FAIL'; }
       // Same settle guard as the cover branch: a container that exists but
       // reads empty means layout hasn't run — never announce-hop from a
       // page we haven't actually seen yet (retry ladder re-runs us).
@@ -1071,8 +1089,9 @@ function landingHop() {
       // <p> tally undercounts div-packed prose (822 vs 22K on Syringe), so
       // the container's own innerText gets a veto too (2026-10-26: that gap
       // let landingHop re-route a full chapter to a sidebar widget link).
-      if (longs >= 18 && chars >= 5000) return 'FAIL';
-      if ((best.innerText || '').trim().length >= 5000) return 'FAIL';
+      if (longs >= 18 && chars >= 5000) { diag('hop', 'real chapter: rows=' + longs + ' chars=' + chars); return 'FAIL'; }
+      var bestLen = (best.innerText || '').trim().length;
+      if (bestLen >= 5000) { diag('hop', 'real chapter: text=' + bestLen + ' rows=' + longs + ' chars=' + chars); return 'FAIL'; }
       var announcePath = /\/(announcements?|releases?|updates?|status|news)(\/|$)/i.test(location.pathname);
       var head = (best.innerText || '').slice(0, 1200);
       var announceText = /(here you go|here it is|click here|read (it )?here|is (now )?up|now available|new chapter|thanks for waiting|posted)/i.test(head);
@@ -1093,9 +1112,11 @@ function landingHop() {
           lText.toLowerCase().replace(/\s+/g, ' ').indexOf(wantedRaw) >= 0;
         var strong = lKey || wantHit || (hereDated && !isDatedPost(la.href));
         if (strong && (chars < 1500 || announcePath || announceText)) {
+          diag('hop', 'link ' + la.href + ' chars=' + chars);
           return 'COVER-DIRECT:' + la.href;
         }
       }
+      diag('hop', 'no link: rows=' + longs + ' chars=' + chars + ' text=' + bestLen);
       return 'FAIL';
     }
 
@@ -1253,7 +1274,10 @@ function landingHop() {
 
     // Image-led chapters pass with fewer text lines when illustrations
     // were harvested (pure-text chapters keep the 3-paragraph floor).
-    if (out.length < 3 && imgs.length === 0) return landingHop();
+    if (out.length < 3 && imgs.length === 0) {
+      diag('thin', 'out=' + out.length + ' title=' + title.slice(0, 20));
+      return landingHop();
+    }
 
     // Catalog guard (live case 2026-10-26, luminaretranslations.com): an
     // NU link can land on the translator's SERIES CATALOG — a long page
@@ -1273,7 +1297,10 @@ function landingHop() {
         var gt = (cps2[gp].innerText || '').trim();
         if (gt.length > 1) { cvis2++; if (gt.length > 80) clong2++; }
       }
-      if (cvis2 >= 20 && clong2 * 10 < cvis2) return landingHop();
+      if (cvis2 >= 20 && clong2 * 10 < cvis2) {
+        diag('guard', 'listing: rows=' + cvis2 + ' long=' + clong2);
+        return landingHop();
+      }
     }
 
     // Title was extracted before the paragraphs (it feeds the derivation
@@ -1287,6 +1314,7 @@ function landingHop() {
     return '{"title":' + JSON.stringify(title) + ',"paragraphs":[' + json + ']' +
       (imgs.length ? ',"images":[' + imgJson + ']' : '') + '}';
   } catch (e) {
+    diag('exception', (e && e.message ? e.message : String(e)).slice(0, 80) + ' @out' + (typeof out !== 'undefined' ? out.length : -1));
     return 'FAIL:' + (e && e.message ? e.message : String(e)).slice(0, 120) + ' @out' + (typeof out !== 'undefined' ? out.length : -1);
   }
 })();

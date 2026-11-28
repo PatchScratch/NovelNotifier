@@ -784,6 +784,8 @@ fun ReaderScreen(
                     }
                 }
                 // Which extractor stage fails? Mirror nodeVisible's checks.
+                // diag= is the extractor's own decision trace (it records
+                // every early exit on the page — chapterExtractJs's diag()).
                 webViewRef.value?.evaluateJavascript(
                     """(function(){
                         var e = document.querySelector('.entry-content');
@@ -793,9 +795,10 @@ fun ReaderScreen(
                           ' | body=' + (b ? (b.innerText || '').trim().length : -1) +
                           ' | rs=' + document.readyState +
                           ' | a=' + document.querySelectorAll('a[href]').length +
-                          ' | vw=' + window.innerWidth + 'x' + window.innerHeight;
+                          ' | vw=' + window.innerWidth + 'x' + window.innerHeight +
+                          ' | diag=' + JSON.stringify(window.__nnDiag || null);
                     })()"""
-                ) { d -> DebugLog.log("READER", "dom: " + unwrapJsResult(d).take(160)) }
+                ) { d -> DebugLog.log("READER", "dom: " + unwrapJsResult(d).take(900)) }
             }
             extracting = false
             onDone?.invoke()
