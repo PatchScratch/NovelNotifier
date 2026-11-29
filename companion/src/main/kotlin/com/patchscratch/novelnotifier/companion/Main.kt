@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
@@ -19,11 +20,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -437,6 +443,55 @@ fun ConnectScreen(state: AppState) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 12.dp)
             )
+        }
+        // Here too, not only in the main window: this screen is the first thing seen, and
+        // at a scale that is too small to read there would be no way to change it.
+        ScaleMenu(state, Modifier.padding(top = 24.dp))
+    }
+}
+
+/**
+ * The Size control: follow the desktop, or a fixed factor. It is kept in the config, so it
+ * holds from one run to the next. [UiScale] has what "the desktop" is read from.
+ */
+@Composable
+fun ScaleMenu(state: AppState, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val desktopDpi = remember {
+        UiScale.desktopFontDpi { java.awt.Toolkit.getDefaultToolkit().getDesktopProperty(it) }
+    }
+    val setting = state.config.uiScale
+
+    // What is drawn now. Read off the desktop and Java, not off the density around this
+    // composable, which is already the overridden one.
+    val shown = if (setting > 0.0) setting else (desktopDpi?.let { max(1.0, it / 96.0 / UiScale.javaScale()) } ?: 1.0)
+
+    fun pick(value: Double) {
+        state.config = state.config.copy(uiScale = value)
+        CompanionConfig.save(state.config)
+        open = false
+    }
+
+    Box(modifier) {
+        OutlinedButton(onClick = { open = true }) { Text("Size ${UiScale.percent(shown)}") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        desktopDpi?.let { "Follow the desktop (${UiScale.percent(it / 96.0)})" }
+                            ?: "Follow the desktop (none detected, so 100%)"
+                    )
+                },
+                onClick = { pick(UiScale.AUTO) },
+                leadingIcon = { if (setting == UiScale.AUTO) Icon(Icons.Filled.Check, contentDescription = null) }
+            )
+            UiScale.PRESETS.forEach { preset ->
+                DropdownMenuItem(
+                    text = { Text(UiScale.percent(preset)) },
+                    onClick = { pick(preset) },
+                    leadingIcon = { if (setting == preset) Icon(Icons.Filled.Check, contentDescription = null) }
+                )
+            }
         }
     }
 }
@@ -1115,6 +1170,7 @@ fun App(state: AppState) {
                             modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
                         )
                         OutlinedButton(onClick = { state.showSuggestions = true }) { Text("Merge suggestions") }
+                        ScaleMenu(state)
                         IconButton(onClick = { state.data?.library?.let { loadLibrary(state, it.id) } }) {
                             Icon(Icons.Filled.Refresh, "Refresh")
                         }
@@ -1142,13 +1198,32 @@ fun App(state: AppState) {
 
 /** Keep in sync with packageVersion in build.gradle.kts — shown in the
  *  window title and error messages so a screenshot names its build. */
-const val APP_VERSION = "0.1.8"
+const val APP_VERSION = "0.1.9"
 
 fun main() {
     application {
+        val state = remember { AppState() }
+        // Read once: the desktop's scaling does not change under a running app.
+        val desktopDpi = remember {
+            UiScale.desktopFontDpi { java.awt.Toolkit.getDefaultToolkit().getDesktopProperty(it) }
+        }
+        val javaScale = remember { UiScale.javaScale() }
+        // In Java's own pixels, which is what Compose's density turns dp into here.
+        val screen = remember { java.awt.Toolkit.getDefaultToolkit().screenSize }
+
+        // The window opens at 1400 × 880 at the app's scale, and never larger than the screen:
+        // at 150% that would be 2100 × 1320, more than a 1920 × 1080 display has.
+        val initial = UiScale.factor(state.config.uiScale, desktopDpi, javaScale)
+        val windowState = rememberWindowState(
+            size = DpSize(
+                min(1400.0 * initial, screen.width * 0.94).dp,
+                min(880.0 * initial, screen.height * 0.90).dp
+            )
+        )
+
         Window(
             title = "NovelNotifier Companion $APP_VERSION",
-            state = rememberWindowState(width = 1400.dp, height = 880.dp),
+            state = windowState,
             onCloseRequest = { exitApplication() },
             // The TASKBAR shows the WINDOW's icon (_NET_WM_ICON on Linux) —
             // without this the dock falls back to the generic Java mark even
@@ -1156,7 +1231,32 @@ fun main() {
             // Wayne 2026-11-02).
             icon = androidx.compose.ui.res.painterResource("icon.png")
         ) {
-            App(remember { AppState() })
+            // Java scales windows only in whole steps, and applies none on a desktop that
+            // scales its text by a fraction, so the scale is Compose's density here.
+            val system = LocalDensity.current
+            val factor = UiScale.factor(state.config.uiScale, desktopDpi, system.density.toDouble())
+
+            // The window's size is Java's pixels. When the scale changes, the window follows
+            // by the same ratio, within the screen, so the layout keeps its proportions.
+            var lastFactor by remember { mutableStateOf(factor) }
+            LaunchedEffect(factor) {
+                val ratio = factor / lastFactor
+                lastFactor = factor
+                if (ratio.isFinite() && ratio != 1.0) {
+                    val maxWidth = screen.width * 0.94 / system.density
+                    val maxHeight = screen.height * 0.90 / system.density
+                    windowState.size = DpSize(
+                        min(windowState.size.width.value * ratio, maxWidth).dp,
+                        min(windowState.size.height.value * ratio, maxHeight).dp
+                    )
+                }
+            }
+
+            CompositionLocalProvider(
+                LocalDensity provides Density(system.density * factor.toFloat(), system.fontScale)
+            ) {
+                App(state)
+            }
         }
     }
 }

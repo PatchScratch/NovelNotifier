@@ -55,7 +55,18 @@ needed. Artifacts cache under `~/.cache/novelnotifier-companion/`. A proper
 On the phone: Settings → **Desktop companion** → enable, note the
 `http://<ip>:8790` address and the pairing token, and type both into the
 companion's connect screen. The pairing config is saved locally under
-`~/.novelnotifier-companion.json` (host + token only; never synced).
+`~/.novelnotifier-companion.json` (host, token, the last library and the
+Size setting; never synced).
+
+## Size
+
+The UI is drawn at the desktop's scale. On Linux, Java scales its windows
+only in whole steps and, on a desktop that scales its text by a fraction
+(Mint at 150%, for one), applies none at all. So the companion reads the
+desktop's font DPI itself and scales Compose, which takes any factor. The
+**Size** button, on the connect screen and in the main window's top bar,
+shows what is in use and offers a fixed factor instead (100% to 250%). The
+choice is kept in the config; following the desktop is the default.
 
 ## Security model
 
@@ -75,4 +86,5 @@ Standalone Gradle build (the Android app's build never sees it):
 - `ApiClient.kt` — the whole wire protocol in one file.
 - `MergeSuggestions.kt` — pure title-similarity logic (unit-tested).
 - `Main.kt` — Compose Desktop UI.
+- `UiScale.kt` — how large the UI is drawn (unit-tested).
 - `src/test/` — contract tests against a fake phone server.

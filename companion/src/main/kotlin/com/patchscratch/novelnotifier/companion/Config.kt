@@ -4,14 +4,16 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Local pairing config: host, port, token, last-open library. One JSON
- * file under the user's home — machine-local by design (the phone is the
+ * Local pairing config: host, port, token, last-open library, and how large the UI is
+ * drawn. One JSON file under the user's home — machine-local by design (the phone is the
  * source of truth; nothing here ever syncs).
  */
 data class CompanionConfig(
     val host: String = "",
     val token: String = "",
-    val libraryId: String = ""
+    val libraryId: String = "",
+    /** The Size setting: [UiScale.AUTO] follows the desktop, anything else is a factor. */
+    val uiScale: Double = UiScale.AUTO
 ) {
     val baseUrl: String get() = "http://$host"
     val valid: Boolean get() = host.isNotBlank() && token.isNotBlank()
@@ -20,6 +22,7 @@ data class CompanionConfig(
         .put("host", host)
         .put("token", token)
         .put("libraryId", libraryId)
+        .put("uiScale", uiScale)
         .toString()
 
     companion object {
@@ -34,7 +37,9 @@ data class CompanionConfig(
                 CompanionConfig(
                     host = o.optString("host"),
                     token = o.optString("token"),
-                    libraryId = o.optString("libraryId")
+                    libraryId = o.optString("libraryId"),
+                    // Absent in files written before the setting existed: follow the desktop.
+                    uiScale = o.optDouble("uiScale", UiScale.AUTO)
                 )
             }.getOrDefault(CompanionConfig())
         }
