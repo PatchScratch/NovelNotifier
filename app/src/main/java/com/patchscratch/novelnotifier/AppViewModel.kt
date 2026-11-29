@@ -145,8 +145,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
-        // Phase 4a: centralised WebView/queue/pacing (progressive migration).
-        SiteClient.initialize(app)
+        // Phase 4a: centralised queue/pacing (in :shared since Batch 6);
+        // AndroidWebPlatform gives it a headless WebView per site.
+        SiteClient.initialize(AndroidWebPlatform(app))
         applySavedCookies(prefs)
         viewModelScope.launch {
             while (true) {

@@ -1,22 +1,14 @@
 package com.patchscratch.novelnotifier
 
-import android.annotation.SuppressLint
-import android.content.Context
-import android.os.Handler
-import android.os.Looper
-import android.webkit.CookieManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
- * Singleton owner of one headless WebView per site — the Phase 4a debt
+ * Singleton owner of one headless browser per site — the Phase 4a debt
  * cleanup. Previously 13 separate WebView instances across screens and
  * services each managed their own cookie jar access and pacing; this
  * centralises them behind a request queue so:
@@ -29,9 +21,10 @@ import java.util.concurrent.ConcurrentLinkedQueue
  *   CookieManager), but lifecycle is now owned here instead of leaked
  *   by whichever screen happened to create a WebView.
  *
- * Migration path: SyncEngineService first, then screens one at a time.
- * Each screen's existing `WebView(context).apply { ... }` block becomes
- * a `SiteClient.enqueue(site, ScrapeRequest(...))` call.
+ * Batch 6: the queue, the pacing and the Cloudflare logic live here in
+ * :shared, as they were; the browser behind them is a [WebSession] the
+ * platform provides through [WebPlatform] — on Android a headless WebView,
+ * on the desktop JCEF.
  */
 object SiteClient {
 
@@ -59,11 +52,16 @@ object SiteClient {
         @Volatile var lastRequestAt = 0L
         @Volatile var cloudflareUntil = 0L
         @Volatile var sessionActive = false
-        var webView: WebView? = null      // lazy, main-thread access only
+        var session: WebSession? = null      // lazy; the browser's thread only
     }
 
     internal val sites = Site.entries.associateWith { SiteState() }
-    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** The platform, given once by the app at start ([initialize]). */
+    @Volatile internal var platform: WebPlatform? = null
+
+    /** Now, in milliseconds — replaced by the tests. */
+    @Volatile internal var clock: () -> Long = System::currentTimeMillis
 
     /**
      * Non-null when a site's Cloudflare block is persistent (repeated within
@@ -116,7 +114,7 @@ object SiteClient {
     /** Cloudflare encountered — apply escalating cooldown. */
     fun reportCloudflare(site: Site, blockedUrl: String? = null) {
         val state = sites[site] ?: return
-        val now = System.currentTimeMillis()
+        val now = clock()
         val repeat = now - state.cloudflareUntil < 60_000
         val cooldown = if (repeat) {
             // Repeat CF within a minute → escalate
@@ -156,12 +154,12 @@ object SiteClient {
     private fun pump(site: Site) {
         val state = sites[site] ?: return
         if (state.processing) return
-        // A Session owns the WebView exclusively — leave the queued requests
+        // A Session owns the browser exclusively — leave the queued requests
         // untouched; close() pumps again to resume.
         if (state.sessionActive) return
         val next = state.queue.poll() ?: return
 
-        val now = System.currentTimeMillis()
+        val now = clock()
         val waitMs = when {
             now < state.cloudflareUntil -> state.cloudflareUntil - now
             now - state.lastRequestAt < STANDARD_GAP_MS ->
@@ -169,11 +167,13 @@ object SiteClient {
             else -> 0L
         }
 
-        if (waitMs > 0) {
+        // (With no platform there is nothing to wait on; the request then
+        // fails at once below, as before.)
+        if (waitMs > 0 && platform != null) {
             DebugLog.log("SITE", "${site.name} pacing wait ${waitMs / 1000}s")
             // Re-queue and retry after the wait
             state.queue.add(next)
-            mainHandler.postDelayed({ pump(site) }, waitMs)
+            platform?.postDelayed(waitMs) { pump(site) }
             return
         }
 
@@ -188,7 +188,20 @@ object SiteClient {
         }
     }
 
-    // --- WebView execution -----------------------------------------------------
+    // --- browser execution ---------------------------------------------------
+
+    /** The site's browser, made on first use. The browser's thread only. */
+    private fun session(site: Site): WebSession? {
+        val state = sites[site] ?: return null
+        state.session?.let { return it }
+        val session = platform?.newSession() ?: return null
+        state.session = session
+        DebugLog.log("SITE", "created browser for ${site.name}")
+        return session
+    }
+
+    /** The browser's thread: where a site's browser is loaded and read. */
+    private fun post(block: () -> Unit) { platform?.post(block) }
 
     // Title heuristics: the shared helper plus the literal "cloudflare"
     // the older inline check used to catch.
@@ -198,27 +211,32 @@ object SiteClient {
     // One round-trip when no custom JS is requested: CF probe, then body
     // HTML. CF_DETECT_JS ends with a top-level `return 'CF'`, so it must
     // sit inside this wrapper's function scope to be valid JS.
-    internal val PROBE_AND_EXTRACT_JS =
+    val PROBE_AND_EXTRACT_JS =
         "(function(){\n$CF_DETECT_JS\nreturn (document.body ? document.body.innerHTML : '');\n})()"
 
     private fun execute(site: Site, request: ScrapeRequest, done: (ScrapeRequest.Result) -> Unit) {
-        mainHandler.post {
-            val context = appContext ?: run {
+        // Before the platform is given — a service that came back before the
+        // UI did — there is nothing to run a request on: say so, as the
+        // missing app context used to.
+        val p = platform ?: run {
+            done(ScrapeRequest.Result.Error("no app context"))
+            return
+        }
+        p.post {
+            val session = session(site) ?: run {
                 done(ScrapeRequest.Result.Error("no app context"))
                 return@post
             }
-            val webView = getOrCreateWebView(site, context)
             val deferred = CompletableDeferred<String>()
 
-            webView.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    if (url == null || view == null) return
+            session.listener = object : WebSession.Listener {
+                override fun onPageFinished(url: String) {
                     DebugLog.log("SITE", "page finished: $url")
 
                     // Cloudflare detection: title/URL heuristics first, then
                     // the content probe (custom payloads embed CF_DETECT_JS
                     // and return 'CF' themselves).
-                    view.evaluateJavascript("document.title") { title ->
+                    session.evaluateJavascript("document.title") { title ->
                         val t = title?.trim('"') ?: ""
                         if (isCfTitle(t) || isCloudflareUrl(url)) {
                             reportCloudflare(site, request.url)
@@ -226,7 +244,7 @@ object SiteClient {
                             return@evaluateJavascript
                         }
                         val runJs = request.js ?: PROBE_AND_EXTRACT_JS
-                        view.evaluateJavascript(runJs) { jsResult ->
+                        session.evaluateJavascript(runJs) { jsResult ->
                             if (unwrapJsResult(jsResult) == "CF") {
                                 reportCloudflare(site, request.url)
                                 deferred.complete("")
@@ -237,23 +255,18 @@ object SiteClient {
                     }
                 }
 
-                override fun onReceivedError(
-                    view: WebView?,
-                    errorCode: Int,
-                    description: String?,
-                    failingUrl: String?
-                ) {
-                    DebugLog.log("SITE", "WebView error $errorCode: $description")
+                override fun onError(errorCode: Int, description: String?) {
+                    DebugLog.log("SITE", "browser error $errorCode: $description")
                     deferred.completeExceptionally(Exception("HTTP $errorCode: $description"))
                 }
             }
 
-            webView.loadUrl(request.url)
+            session.load(request.url)
 
             // Timeout
             Thread {
                 try {
-                    val html = kotlinx.coroutines.runBlocking {
+                    val html = runBlocking {
                         withTimeout(request.timeoutMs) { deferred.await() }
                     }
                     if (html.isBlank()) {
@@ -268,44 +281,24 @@ object SiteClient {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun getOrCreateWebView(site: Site, context: Context): WebView {
-        val state = sites[site] ?: error("unknown site $site")
-        state.webView?.let { return it }
-
-        val webView = WebView(context.applicationContext).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            // Same UA the screens use: Cloudflare fingerprints the UA, so
-            // the shared scraper must not differ from what the user solves
-            // the challenge with.
-            settings.userAgentString = chromeMobileUserAgent(settings.userAgentString)
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        }
-        state.webView = webView
-        DebugLog.log("SITE", "created WebView for ${site.name}")
-        return webView
-    }
-
     // --- session API (for multi-page scrapers) --------------------------------
     // EpubBulkService, NovelDetailScreen, NovelListScreen, and SiteSearch-
-    // Screen need MULTIPLE loadUrl calls on the SAME WebView with a
-    // persistent WebViewClient (URL interception, ToC harvesting across
-    // page loads, interactive JS evaluation). The Session wraps the shared
-    // WebView and fires the caller's callbacks on every page load. While a
-    // session is active, the queue-based enqueue() waits.
+    // Screen need MULTIPLE loads on the SAME browser with a persistent
+    // listener (URL interception, ToC harvesting across page loads,
+    // interactive JS evaluation). The Session wraps the shared browser and
+    // fires the caller's callbacks on every page load. While a session is
+    // active, the queue-based enqueue() waits.
 
     /**
-     * Open a scraping session on [site]. While active, the site's WebView
+     * Open a scraping session on [site]. While active, the site's browser
      * is exclusively yours; the request queue is paused. Call [Session.close]
-     * when done to release the WebView back to the queue.
+     * when done to release it back to the queue.
      */
     fun openSession(site: Site): Session {
         val state = sites[site] ?: error("unknown site $site")
         state.sessionActive = true
         if (state.processing) {
-            // An in-flight queue request may still complete; its client gets
+            // An in-flight queue request may still complete; its listener gets
             // replaced by the session's first load. Its own timeout still
             // settles its callback — log it so the overlap is visible.
             DebugLog.log("SITE", "session opened on ${site.name} while a request is in flight")
@@ -314,9 +307,9 @@ object SiteClient {
     }
 
     /**
-     * A multi-load scraping session on one site's WebView. The caller
+     * A multi-load scraping session on one site's browser. The caller
      * controls pacing between loads (typically the same 8–10s gap they
-     * use today); SiteClient provides the WebView, cookie jar, and CF state.
+     * use today); SiteClient provides the browser, cookie jar, and CF state.
      */
     class Session internal constructor(
         private val site: Site,
@@ -330,8 +323,8 @@ object SiteClient {
         /** Optional: intercept a URL before load; return the replacement URL or null to allow. */
         var urlInterceptor: ((url: String) -> String?)? = null
 
-        /** The WebView's current URL, or null if none yet (same read the old in-screen scrapers did). */
-        fun currentUrl(): String? = client.sites[site]?.webView?.url
+        /** The browser's current URL, or null if none yet (same read the old in-screen scrapers did). */
+        fun currentUrl(): String? = client.sites[site]?.session?.currentUrl()
 
         /**
          * Load a URL. [callback] fires with the JS result (or page HTML if
@@ -341,31 +334,21 @@ object SiteClient {
          */
         fun loadUrl(url: String, js: String? = null, callback: (String) -> Unit) {
             if (closed) return
-            val ctx = appContext ?: return
-            mainHandler.post {
+            if (client.platform == null) return
+            client.post {
                 if (closed) return@post
-                val webView = client.getOrCreateWebView(site, ctx)
+                val session = client.session(site) ?: return@post
                 // Per-host UA (SitePolicy): desktop-Chrome spoof for browser-
                 // checking hosts (literaturecity), cleaned mobile elsewhere.
-                webView.settings.userAgentString =
-                    SitePolicy.uaFor(url, webView.settings.userAgentString)
-                webView.webViewClient = object : WebViewClient() {
-                    override fun onPageStarted(
-                        view: WebView?,
-                        url: String?,
-                        favicon: android.graphics.Bitmap?
-                    ) {
+                session.userAgent = SitePolicy.uaFor(url, session.userAgent)
+                session.listener = object : WebSession.Listener {
+                    override fun onPageStarted(url: String) {
                         // A redirect may have committed on a spoof host —
                         // refresh the UA so retries/subresources match it.
-                        if (view != null && url != null) {
-                            view.settings.userAgentString =
-                                SitePolicy.uaFor(url, view.settings.userAgentString)
-                        }
-                        super.onPageStarted(view, url, favicon)
+                        session.userAgent = SitePolicy.uaFor(url, session.userAgent)
                     }
 
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        if (view == null || url == null) return
+                    override fun onPageFinished(url: String) {
                         DebugLog.log("SITE", "session page finished: $url")
 
                         // Fire the ToC-harvest observer first
@@ -373,7 +356,7 @@ object SiteClient {
 
                         // CF detection: title/URL heuristics, then the
                         // content probe (custom payloads return 'CF' themselves).
-                        view.evaluateJavascript("document.title") { title ->
+                        session.evaluateJavascript("document.title") { title ->
                             val t = title?.trim('"') ?: ""
                             if (client.isCfTitle(t) || isCloudflareUrl(url)) {
                                 client.reportCloudflare(site, url)
@@ -381,7 +364,7 @@ object SiteClient {
                                 return@evaluateJavascript
                             }
                             val runJs = js ?: client.PROBE_AND_EXTRACT_JS
-                            view.evaluateJavascript(runJs) { result ->
+                            session.evaluateJavascript(runJs) { result ->
                                 if (unwrapJsResult(result) == "CF") {
                                     client.reportCloudflare(site, url)
                                     callback("CF")
@@ -392,20 +375,13 @@ object SiteClient {
                         }
                     }
 
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView?,
-                        request: android.webkit.WebResourceRequest?
-                    ): Boolean {
-                        val target = request?.url?.toString() ?: return false
-                        val replacement = urlInterceptor?.invoke(target)
-                        if (replacement != null && replacement != target) {
-                            view?.loadUrl(replacement)
-                            return true
-                        }
-                        return false // let the WebView load normally
+                    override fun intercept(url: String): String? {
+                        val replacement = urlInterceptor?.invoke(url)
+                        // An interceptor that hands back the same URL allows it.
+                        return if (replacement != null && replacement != url) replacement else null
                     }
                 }
-                webView.loadUrl(url)
+                session.load(url)
             }
         }
 
@@ -415,17 +391,16 @@ object SiteClient {
          */
         fun evaluateJavascript(script: String, callback: (String) -> Unit) {
             if (closed) return
-            val ctx = appContext ?: return
-            mainHandler.post {
+            if (client.platform == null) return
+            client.post {
                 if (closed) return@post
-                val webView = client.getOrCreateWebView(site, ctx)
-                webView.evaluateJavascript(script) { result ->
+                client.session(site)?.evaluateJavascript(script) { result ->
                     callback(result ?: "")
                 }
             }
         }
 
-        /** Release the WebView back to SiteClient. The queue resumes. */
+        /** Release the browser back to SiteClient. The queue resumes. */
         fun close() {
             if (closed) return
             closed = true
@@ -433,30 +408,24 @@ object SiteClient {
             urlInterceptor = null
             val state = client.sites[site]
             state?.sessionActive = false
-            // Clear the session's WebViewClient so queue-based loads work again
-            val ctx = appContext
-            if (ctx != null) {
-                mainHandler.post {
-                    client.sites[site]?.webView?.webViewClient = WebViewClient() // neutral
-                }
-            }
+            // Clear the session's listener so queue-based loads work again
+            client.post { state?.session?.listener = null }
             DebugLog.log("SITE", "session closed for ${site.name}")
             if (state != null && state.queue.isNotEmpty()) client.pump(site)
         }
     }
 
-    // App context for WebView creation (set from MainActivity's Application)
-    @Volatile private var appContext: Context? = null
-    fun initialize(context: Context) {
-        appContext = context.applicationContext
+    /** The app gives its platform once, at start; nothing loads before that. */
+    fun initialize(platform: WebPlatform) {
+        this.platform = platform
     }
 
-    /** Clean shutdown — release all WebViews. */
+    /** Clean shutdown — release every browser. */
     fun shutdown() {
-        mainHandler.post {
+        post {
             sites.values.forEach { state ->
-                state.webView?.destroy()
-                state.webView = null
+                state.session?.destroy()
+                state.session = null
             }
         }
     }
