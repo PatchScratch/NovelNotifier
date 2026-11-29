@@ -39,12 +39,19 @@ them again into `run/results.txt`.
 | Page's `devicePixelRatio` here | **1.5** | 1 | 1 |
 | Fits its 979 × 592 surface | **No**: drawn 1.5×, a third cut off | Yes | Yes |
 | Compose drawn over it | Hidden behind | Hidden behind | **Shown on top** |
-| Input | Native, through the window | AWT events on the component: click, key and wheel reached the page | DevTools `Input.dispatch…`: click, key and wheel reached the page |
+| Input | **None under Compose.** Drawn, but a click does nothing | Java events on the component, which Compose forwards: click, key and wheel reached the page | DevTools `Input.dispatch…`: click, key and wheel reached the page |
 | Loads with nothing on screen | No (10 s, still `about:blank`) | **Yes**: 200 in 179 ms, JavaScript and fetch work, 0 frames painted | Yes |
 
 What that means:
 
-- **Windowed mode can't be used on this desktop.** JCEF takes a scale of 1.5 from the font DPI
+- **Windowed mode can't be used under Compose, anywhere.** Compose's surface is a native
+  window above the browser's own; the page shows through a transparent part of it, but every
+  mouse event lands on Compose, which hands it on as a Java mouse event. JCEF's windowed
+  browser listens to nothing in Java, and its native window never sees the event, so a click
+  does nothing. (Found by Wayne's hand on 2026-11-29; read afterwards off the native window
+  tree and Compose's `dispatchToView`.) Off-screen works because its component does listen in
+  Java.
+- **Windowed mode can't be used on this desktop either.** JCEF takes a scale of 1.5 from the font DPI
   (144) while its surface is reported in pixels, so the page is laid out for 979 CSS pixels and
   painted at 1.5×. `--force-device-scale-factor=1` is ignored. Nothing on the Java side moves it
   either: `sun.java2d.uiScale` had no effect on Temurin 21 here, and of what was tried only
@@ -127,6 +134,8 @@ Each extra tab on a small page is a renderer of 11 to 22 MB. The GPU process was
 
 ## 5. Novel Updates: two loads, no retry either time
 
+- One copy of the spike at a time: they share one browser profile, and a second copy of
+  Chromium on the same profile will not start (`INITIALIZATION_FAILED`) while the first is open.
 - First, automated, with that tab hidden behind another: **403**, "Just a moment…", and
   "Performing security verification" for the whole two minutes. Not a fair test, because a
   challenge page can wait while its browser is hidden.
@@ -160,8 +169,9 @@ because this Chromium build has no H.264. Not needed for reading, worth knowing.
 ## What this spike did not test
 
 - Frame rate and scroll smoothness of the Compose-painted mode: a static page gave 7 frames.
-- Real mouse and keyboard into the windowed and the JOGL modes: no pointer was moved on this
-  desktop. Only the off-screen component and the DevTools path were driven, and both worked.
+- Real mouse and keyboard: none was driven by the spike, no pointer being moved on this
+  desktop. Windowed was found by hand to take none. Off-screen takes Java events, which is
+  what Compose forwards; the hand check of it came with the Novel Updates attempt.
 - Keyboard focus moving between Compose and the embedded component.
 - Pointer events of Compose reaching the browser in the painted mode: the injection was tested
   from code, the wiring from Compose gestures was not built.

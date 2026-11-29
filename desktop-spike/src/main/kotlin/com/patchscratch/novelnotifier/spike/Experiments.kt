@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
 enum class Mode(val label: String) {
-    WINDOWED("Windowed: Chromium paints into a native window inside the Compose window"),
+    WINDOWED("Windowed: a native window inside the Compose window (mis-scaled here, and takes no input)"),
     OFFSCREEN("Off-screen: Chromium hands frames to JCEF, whose component shows them"),
     AWT_TEST("Plain AWT in a SwingPanel: a light panel and a native canvas, no Chromium"),
     OSR_COMPOSE("Off-screen, painted by Compose: frames drawn as an image, input through DevTools"),
@@ -71,7 +71,8 @@ class Spike(val options: Options) {
         private set
 
     val results = MutableStateFlow<List<String>>(emptyList())
-    val mode = MutableStateFlow(Mode.WINDOWED)
+    // Off-screen by default: the one of JCEF's two modes that takes input under Compose.
+    val mode = MutableStateFlow(Mode.OFFSCREEN)
     val overlay = MutableStateFlow(false)
     val busy = MutableStateFlow(false)
 
@@ -414,13 +415,17 @@ class Spike(val options: Options) {
     /**
      * Novel Updates, loaded once. Nothing here retries, reloads or clicks anything: the page
      * is shown, watched for [seconds], photographed, and whatever it shows is written down.
+     *
+     * It is the off-screen browser, because that is the one that takes input under Compose:
+     * Compose's surface is above a native window and hands it pointer events as Java events,
+     * which JCEF's windowed browser does not listen for, and its own window never sees them.
      */
     suspend fun cloudflareOnce(seconds: Long = 180) {
         section("Novel Updates: one load, no retry")
-        val w = windowed
+        val w = offscreen
         cloudflareLoads += 1
         // On screen and visible: a challenge page may wait while its browser is hidden.
-        mode.value = Mode.WINDOWED
+        mode.value = Mode.OFFSCREEN
         delay(1500)
         result("the browser is on screen: ${where(w.uiComponent)}")
         val started = System.nanoTime()
