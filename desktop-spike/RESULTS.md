@@ -142,20 +142,20 @@ Each extra tab on a small page is a renderer of 11 to 22 MB. The GPU process was
   a "Verify you are human" checkbox, for the whole two minutes. The spike's own probe reported no
   widget, because the checkbox sits in a cross-origin frame the page's document cannot see; the
   screenshot showed it.
-- Then, by Wayne's hand, in the off-screen view: **403** first, and the **whole of Novel
-  Updates ten seconds later**: the latest-updates table, the sidebar, its ads. The browser
-  profile shows the clearance cookie and the page's own cookies created in the same second as
-  the first response. Whether Cloudflare cleared by itself or he ticked the box in those
-  seconds, only he can say; both fit the times.
+- Then, by Wayne's hand, in the off-screen view: **403** first, Cloudflare's **"Verify you are
+  human" box**, **he ticked it**, and the **whole of Novel Updates** followed: the latest-updates
+  table, the sidebar, its ads, within ten seconds of the challenge page. That is his account of
+  it. The browser profile agrees: the clearance cookie and the page's own cookies were created
+  at the moment he did.
 
-What is established: **the embedded browser can get Novel Updates, in the off-screen view.**
-What is not: whether a tick is needed every time or only sometimes. The two attempts that
-never cleared were the hidden tab and the windowed view. The lesson either way is the same as
-on the phone, where the WebView is let through by itself: show the page in the off-screen
-view, keep the browser profile so the clearance lasts, and leave a checkbox to the person.
+What is established: **the embedded browser gets Novel Updates in the off-screen view, once a
+person ticks the box.** Cloudflare did not clear by itself in any of the three attempts. On the
+phone the WebView is let through by itself; here a tick is needed. The lesson: show the page in
+the off-screen view, leave the box to the person, and keep the browser profile so the clearance
+lasts. How long it lasts was not measured.
 
-It was never clicked by the spike: a bot check is for a person, and the plan asked for a
-manual one.
+The spike never clicked it. A bot check is for a person, and the plan asked for a manual one;
+Wayne ticked it himself.
 
 Also from that page's console: it could not play Novel Updates' `video/mp4`, most likely
 because this Chromium build has no H.264. Not needed for reading, worth knowing.
@@ -165,10 +165,10 @@ because this Chromium build has no H.264. Not needed for reading, worth knowing.
 1. **Which rendering for the desktop app.** Off-screen painted by Compose, which lets Compose
    draw menus and bars over the page and costs a frame copy and an off-screen host window; or
    JCEF's own component, the simplest, with nothing over the browser.
-2. **Novel Updates on the desktop.** It works in the embedded browser, in the off-screen
-   view, as long as the browser profile is kept. That makes the desktop independent of the
-   phone for it. The alternative stays: take it from the phone over the LAN API, as the
-   companion does today.
+2. **Novel Updates on the desktop.** It works in the embedded browser, in the off-screen view,
+   with a person's tick the first time and the browser profile kept after that. That makes the
+   desktop independent of the phone for it. The alternative stays: take it from the phone over
+   the LAN API, as the companion does today.
 3. **How the natives arrive.** Downloaded on first use, 360 MB unpacked per install and nothing
    in the installer; or bundled, about 100 MB packed per platform in the installer.
 
