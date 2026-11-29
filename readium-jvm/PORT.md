@@ -85,3 +85,12 @@ afterwards.
   Kept as upstream has it, although it looks like a bug: `HttpRequest.Builder.appendQueryParameter()` collects parameters that `build()` never reads, so they are not part of the request. No caller in `shared` or `streamer`; the fix belongs upstream.
 
   Noted, not changed: `File.toUrl()` encodes the `File`'s own path, so on Windows a URL would carry backslashes as `%5C`. `toFile()` accepts them back, so the two round-trip; this is worth a look when the desktop app opens books on Windows.
+
+- **Step 7, images:** `android.graphics.Bitmap` is `java.awt.image.BufferedImage` and `android.util.Size` is `java.awt.Dimension`, in `Bitmap.kt`, `Decoding.kt` and `CoverService.kt`. No name changed — `decodeBitmap()`, `toPng()`, `coverFitting(maxSize)` — so the API has the shape it has on Android, and the app's `coverJpeg` (`ReadiumEngine.kt`) maps onto it line for line. Decoding is `ImageIO.read`, scaling a bilinear `drawImage`, PNG encoding `ImageIO.write`.
+
+  The plan expected the cover service to "return bytes". It returns the image, as on Android: bytes are one `toPng()` away, and the app encodes JPEG itself.
+
+  Two things measured on this JDK (Temurin 21):
+
+  - Scaling an opaque image with bilinear `drawImage` leaves no dark fringe at the edges, at 1000 → 300 or 1000 → 333. (AWT is known for that fringe; it did not show.)
+  - `ImageIO.write(image, "jpeg", …)` returns false for an image that has an alpha channel. Android's `compress(JPEG)` dropped the alpha itself. So a caller that wants JPEG must drop the alpha first, and `scaleToFit` does not add one to an image that had none.

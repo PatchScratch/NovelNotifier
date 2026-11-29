@@ -9,8 +9,8 @@
 
 package org.readium.r2.shared.publication.services
 
-import android.graphics.Bitmap
-import android.util.Size
+import java.awt.Dimension
+import java.awt.image.BufferedImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.readium.r2.shared.extensions.scaleToFit
@@ -44,28 +44,28 @@ import org.readium.r2.shared.util.resource.Resource
 public interface CoverService : Publication.Service {
 
     /**
-     * Returns the publication cover as a [Bitmap] at its maximum size.
+     * Returns the publication cover as a [BufferedImage] at its maximum size.
      *
      * If the cover is not a bitmap format (e.g. SVG), it should be scaled down to fit the screen.
      */
-    public suspend fun cover(): Bitmap?
+    public suspend fun cover(): BufferedImage?
 
     /**
-     *  Returns the publication cover as a [Bitmap], scaled down to fit the given [maxSize].
+     *  Returns the publication cover as a [BufferedImage], scaled down to fit the given [maxSize].
      */
-    public suspend fun coverFitting(maxSize: Size): Bitmap? = cover()?.scaleToFit(maxSize)
+    public suspend fun coverFitting(maxSize: Dimension): BufferedImage? = cover()?.scaleToFit(maxSize)
 }
 
 /**
- * Returns the publication cover as a [Bitmap] at its maximum size.
+ * Returns the publication cover as a [BufferedImage] at its maximum size.
  */
-public suspend fun Publication.cover(): Bitmap? =
+public suspend fun Publication.cover(): BufferedImage? =
     findService(CoverService::class)?.cover()?.let { return it }
 
 /**
- * Returns the publication cover as a [Bitmap], scaled down to fit the given [maxSize].
+ * Returns the publication cover as a [BufferedImage], scaled down to fit the given [maxSize].
  */
-public suspend fun Publication.coverFitting(maxSize: Size): Bitmap? =
+public suspend fun Publication.coverFitting(maxSize: Dimension): BufferedImage? =
     findService(CoverService::class)?.coverFitting(maxSize)?.let { return it }
 
 /** Factory to build a [CoverService]. */
@@ -78,7 +78,7 @@ internal class ResourceCoverService(
     private val container: Container<Resource>,
 ) : CoverService {
 
-    override suspend fun cover(): Bitmap? =
+    override suspend fun cover(): BufferedImage? =
         withContext(Dispatchers.IO) {
             val resource = container[coverUrl]
                 ?: return@withContext null
@@ -106,13 +106,13 @@ internal class ResourceCoverService(
 /**
  * A [CoverService] which uses a provided in-memory bitmap.
  */
-public class InMemoryCoverService internal constructor(private val cover: Bitmap) : CoverService {
+public class InMemoryCoverService internal constructor(private val cover: BufferedImage) : CoverService {
 
     public companion object {
-        public fun createFactory(cover: Bitmap?): ServiceFactory = {
+        public fun createFactory(cover: BufferedImage?): ServiceFactory = {
             cover?.let { InMemoryCoverService(it) }
         }
     }
 
-    public override suspend fun cover(): Bitmap = cover
+    public override suspend fun cover(): BufferedImage = cover
 }

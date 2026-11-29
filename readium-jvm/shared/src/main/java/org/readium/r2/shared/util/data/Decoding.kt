@@ -8,10 +8,10 @@
 
 package org.readium.r2.shared.util.data
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.nio.charset.Charset
+import javax.imageio.ImageIO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -117,13 +117,13 @@ public suspend fun JSONObject.decodeRwpm(): Try<Manifest, DecodeError> =
     )
 
 /**
- * Reads the full content as a [Bitmap].
+ * Reads the full content as a [BufferedImage].
  */
-public suspend fun ByteArray.decodeBitmap(): Try<Bitmap, DecodeError> =
+public suspend fun ByteArray.decodeBitmap(): Try<BufferedImage, DecodeError> =
     decode(
         {
-            BitmapFactory.decodeByteArray(this, 0, size)
-                ?: throw Exception("BitmapFactory returned null.")
+            ImageIO.read(ByteArrayInputStream(this))
+                ?: throw Exception("ImageIO returned null.")
         },
         { DebugError("Could not decode content as a bitmap.") }
     )

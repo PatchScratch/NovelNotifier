@@ -9,9 +9,11 @@
 
 package org.readium.r2.shared.extensions
 
-import android.graphics.Bitmap
-import android.util.Size
+import java.awt.Dimension
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,7 +22,7 @@ import org.readium.r2.shared.InternalReadiumApi
 /**
  * Resizes a bitmap to fit [maxSize] with bilinear filtering.
  */
-internal fun Bitmap.scaleToFit(maxSize: Size): Bitmap {
+internal fun BufferedImage.scaleToFit(maxSize: Dimension): BufferedImage {
     if (width <= maxSize.width && height <= maxSize.height) {
         return this
     }
@@ -33,15 +35,29 @@ internal fun Bitmap.scaleToFit(maxSize: Size): Bitmap {
     val newWidth = (ratio * width).toInt()
     val newHeight = (ratio * height).toInt()
 
-    return Bitmap.createScaledBitmap(this, newWidth, newHeight, true)
+    // An image with an alpha channel keeps it; the others are not given one, since ImageIO
+    // has no JPEG writer for an image with alpha.
+    val scaled = BufferedImage(
+        newWidth,
+        newHeight,
+        if (colorModel.hasAlpha()) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB
+    )
+    val graphics = scaled.createGraphics()
+    try {
+        graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+        graphics.drawImage(this, 0, 0, newWidth, newHeight, null)
+    } finally {
+        graphics.dispose()
+    }
+    return scaled
 }
 
-internal val Bitmap.size get() = Size(width, height)
+internal val BufferedImage.size get() = Dimension(width, height)
 
 @InternalReadiumApi
-public suspend fun Bitmap.toPng(quality: Int = 100): ByteArray? = withContext(Dispatchers.Default) {
+public suspend fun BufferedImage.toPng(quality: Int = 100): ByteArray? = withContext(Dispatchers.Default) {
     val stream = ByteArrayOutputStream()
-    compress(Bitmap.CompressFormat.PNG, quality, stream).let {
-        if (it) stream.toByteArray() else null
-    }
+    // PNG is lossless, so [quality] is not used, as with Android's PNG encoder.
+    val written = ImageIO.write(this@toPng, "png", stream)
+    if (written) stream.toByteArray() else null
 }
