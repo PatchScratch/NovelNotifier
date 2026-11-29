@@ -23,6 +23,27 @@ class EpubStoreTest {
         EpubStore.ChapterDoc(url, label, title, paragraphs.toList())
 
     @Test
+    fun storedBooksOfNoKnownSeriesAreReportedByTheirFirstChapter() {
+        val dir = File.createTempFile("nn-epubs", "").apply { delete(); mkdirs(); deleteOnExit() }
+        val known = File(dir, "12-v1.epub")
+        val stray = File(dir, "77-p1.epub")
+        val twin = File(dir, "77-p1-jp.epub")
+        val unreadable = File(dir, "99-v2.epub").apply { writeText("not a zip") }
+        EpubStore.writeBook(known, "T", null, "image/jpeg", listOf(doc("https://h/known/1", "c1", "One", "p")))
+        EpubStore.writeBook(stray, "T", null, "image/jpeg", listOf(
+            doc("https://h/stray/3", "c3", "Three", "p"), doc("https://h/stray/4", "c4", "Four", "p")))
+        EpubStore.writeBook(twin, "T (JP)", null, "image/jpeg", listOf(doc("https://h/stray/3", "c3", "Three", "p")))
+
+        val report = EpubStore.unattributedReport(listOf(known, stray, twin, unreadable), setOf("12-"))
+
+        // Each file on its own — twins too — and the series it belongs to in its first chapter.
+        assertEquals(listOf(
+            "https://h/stray/3 (77-p1.epub)", "https://h/stray/3 (77-p1-jp.epub)", "99-v2.epub"), report)
+        assertTrue(EpubStore.unattributedReport(listOf(known, stray, twin), setOf("12-", "77-")).isEmpty())
+        dir.deleteRecursively()
+    }
+
+    @Test
     fun writesValidEpubStructure() {
         val book = tempBook("struct")
         val n = EpubStore.writeBook(book, "Test Series", null, "image/jpeg", listOf(

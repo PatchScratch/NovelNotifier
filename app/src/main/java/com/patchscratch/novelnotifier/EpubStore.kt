@@ -127,12 +127,28 @@ object EpubStore {
             }
         }
 
-        /** How many book files none of [seriesUrls] can be put to — layout twins included. */
-        fun unattributed(seriesUrls: Collection<String>): Int {
+        /**
+         * The book files none of [seriesUrls] can be put to — layout twins
+         * included — each with the first chapter it holds. The sync
+         * bootstrap logs them: a book it could not name can then be told
+         * from the series page that shows it as stored.
+         */
+        fun unattributed(seriesUrls: Collection<String>): List<String> {
             val prefixes = seriesUrls.flatMap { prefixesOf(it) }.toSet()
-            return files.count { f -> prefixes.none { f.name.startsWith(it) } }
+            return unattributedReport(files, prefixes)
         }
     }
+
+    /**
+     * Of [files], those whose name starts with none of [prefixes] (the
+     * `<hash>-` forms a known series' books may take), described by the
+     * first chapter each holds; a book that cannot be read is named by its
+     * file alone.
+     */
+    internal fun unattributedReport(files: List<File>, prefixes: Set<String>): List<String> =
+        files.filter { f -> prefixes.none { f.name.startsWith(it) } }.map { f ->
+            readBookIndex(f).firstOrNull()?.url?.takeIf { it.isNotEmpty() }?.let { "$it (${f.name})" } ?: f.name
+        }
 
     fun bucketsOf(context: Context, seriesUrl: String): List<String> =
         bookFiles(context, seriesUrl).map { it.name.removePrefix(prefixOf(seriesUrl)).removeSuffix(".epub") }

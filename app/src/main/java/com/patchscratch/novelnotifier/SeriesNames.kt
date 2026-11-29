@@ -30,6 +30,16 @@ object SeriesNames {
         }
     }
 
+    /**
+     * Note [key] and say nothing: the sync bootstrap does this for a series
+     * whose contents it has just named, so a later first resolution does
+     * not name them again.
+     */
+    fun note(context: Context, key: String) {
+        if (key.isBlank()) return
+        try { index(context.applicationContext).remember(key) } catch (_: Exception) { }
+    }
+
     /** Every series noted here, by hash. */
     fun known(context: Context): Map<String, String> = index(context.applicationContext).all()
 }

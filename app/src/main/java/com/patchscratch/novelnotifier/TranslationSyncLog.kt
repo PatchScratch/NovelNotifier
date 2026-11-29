@@ -57,7 +57,7 @@ object TranslationSyncLog {
     private const val BOOTSTRAP = "sync_bootstrap"
     /** The first rule's flag, which named tracked series only; retired by version 2. */
     private const val BOOTSTRAP_V1 = "sync_bootstrapped"
-    private const val BOOTSTRAP_VERSION = 2
+    private const val BOOTSTRAP_VERSION = 3
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -71,13 +71,17 @@ object TranslationSyncLog {
      * each series' key from somewhere: the series the app tracks (its NU
      * lists and the three JP sites' bookmarks), a stored ToC, a library
      * series or volume, or a store's own note (SeriesNames). Books and
-     * folders none of those put a name to are counted in the log, not
-     * guessed at — a store resolves their series again, and they are named
-     * then ([attributed]).
+     * folders none of those put a name to are counted in the log, each book
+     * by the first chapter it holds, not guessed at: a store resolves their
+     * series again, and they are named then ([attributed]). A series the
+     * walk did name is noted, so that the first screen to resolve it does
+     * not name it all again.
      *
      * Runs once per install for each rule; a run that fails is simply tried
-     * again at the next start. Version 2 names everything; version 1 named
-     * tracked series only.
+     * again at the next start. Version 1 named tracked series only; 2 named
+     * everything, but named a series again when a screen first resolved it,
+     * and could only count the books it could not put a name to; 3 does
+     * neither.
      */
     fun bootstrap(context: Context) {
         val app = context.applicationContext
@@ -104,15 +108,22 @@ object TranslationSyncLog {
                 val fresh = (tracked + SeriesNames.known(app).values).filter { it.isNotBlank() && it !in done }
                 if (fresh.isEmpty()) break
                 done += fresh
-                fresh.forEach { key -> if (nameSeries(app, walk, key) > 0) withSomething += key }
+                fresh.forEach { key ->
+                    // What this series holds is named here and now: note it,
+                    // so that the first screen to resolve it does not name
+                    // it all again.
+                    if (nameSeries(app, walk, key) > 0) { withSomething += key; SeriesNames.note(app, key) }
+                }
             }
             prefs.edit().putInt(BOOTSTRAP, BOOTSTRAP_VERSION).remove(BOOTSTRAP_V1).apply()
+            val stray = walk.unattributed(done.filter { !TranslationKeys.isLibrary(it) })
             DebugLog.log(
                 "SYNC", "bootstrap v$BOOTSTRAP_VERSION: named $named translations and lock files " +
                     "(${withSomething.size} series hold them, of ${done.size} known) — not named: " +
-                    "${walk.unattributed(done.filter { !TranslationKeys.isLibrary(it) })} stored books and " +
-                    "${XlateStack.unattributedLockDirs(app, done)} lock folders of no known series — " +
-                    "in ${android.os.SystemClock.elapsedRealtime() - started} ms"
+                    "${stray.size} stored books and ${XlateStack.unattributedLockDirs(app, done)} lock folders " +
+                    "of no known series" +
+                    (if (stray.isEmpty()) "" else " — " + stray.take(6).joinToString("; ")) +
+                    " — in ${android.os.SystemClock.elapsedRealtime() - started} ms"
             )
         } catch (e: Exception) {
             // The version stays behind: the next start tries again.
