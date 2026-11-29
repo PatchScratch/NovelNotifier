@@ -1,0 +1,5 @@
+# Vendored upstream sources are stored exactly as published, line endings
+# included, so a future upstream version diffs cleanly against them.
+shared/src/** -text
+streamer/src/** -text
+LICENSE -text
