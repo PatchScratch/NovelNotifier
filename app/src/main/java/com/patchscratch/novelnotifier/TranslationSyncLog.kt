@@ -116,7 +116,11 @@ object TranslationSyncLog {
                 }
             }
             prefs.edit().putInt(BOOTSTRAP, BOOTSTRAP_VERSION).remove(BOOTSTRAP_V1).apply()
-            val stray = walk.unattributed(done.filter { !TranslationKeys.isLibrary(it) })
+            // Library series and volumes count as known here too: reading a
+            // library volume saves its chapter into the site store under
+            // the series' key. Those copies carry no translation — library
+            // translations live in the sidecars — so they are not opened.
+            val stray = walk.unattributed(done)
             DebugLog.log(
                 "SYNC", "bootstrap v$BOOTSTRAP_VERSION: named $named translations and lock files " +
                     "(${withSomething.size} series hold them, of ${done.size} known) — not named: " +
