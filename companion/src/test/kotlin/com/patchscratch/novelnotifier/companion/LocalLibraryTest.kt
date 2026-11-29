@@ -120,4 +120,15 @@ class LocalLibraryTest {
         assertEquals("OEBPS/text/ch2.xhtml", library.chapter(book, 1)?.href)
         assertNull(library.chapter(book, 2))
     }
+
+    @Test
+    fun whereTheReaderLeftOffIsKeptInTheIndex() = runBlocking {
+        val folder = temporaryFolder.newFolder("books")
+        writeEpub(File(folder, "book.epub"), "A Book", "")
+        val library = LocalLibrary(temporaryFolder.newFolder("home"))
+        val book = library.scan(folder).added.single()
+        library.markRead(book, 1)
+        // read back by the next session
+        assertEquals(1, LocalLibrary(temporaryFolder.root.resolve("home")).books().single().lastChapter)
+    }
 }

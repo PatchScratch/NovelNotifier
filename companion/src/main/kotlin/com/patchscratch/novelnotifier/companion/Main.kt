@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -25,6 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.io.File
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -78,6 +81,16 @@ class AppState {
     var busy by mutableStateOf(false)
     var showSuggestions by mutableStateOf(false)
     var showMergePicker by mutableStateOf(false)
+
+    // Batch 7: the desktop's own library, which needs no phone. Its index
+    // lives under the home directory; the books stay where they are.
+    var localView by mutableStateOf(false)
+    var localBooks by mutableStateOf<List<LocalLibrary.Book>>(emptyList())
+    var localBook by mutableStateOf<LocalLibrary.Book?>(null)
+    var localChapters by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    var localIndex by mutableStateOf(0)
+    var localDoc by mutableStateOf<com.patchscratch.novelnotifier.EpubServing.ChapterDocument?>(null)
+    val local by lazy { LocalLibrary(File(System.getProperty("user.home"), ".novelnotifier-desktop")) }
 }
 
 /** Series currently visible under filter+query+sort (pure in-memory). */
@@ -443,6 +456,10 @@ fun ConnectScreen(state: AppState) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 12.dp)
             )
+        }
+        // The desktop works without a phone too (Batch 7): its own library.
+        OutlinedButton(onClick = { state.localView = true }, modifier = Modifier.padding(top = 24.dp)) {
+            Text("This computer's library")
         }
         // Here too, not only in the main window: this screen is the first thing seen, and
         // at a scale that is too small to read there would be no way to change it.
@@ -1128,6 +1145,11 @@ fun SuggestionsPanel(state: AppState, onDismiss: () -> Unit) {
 @Composable
 fun App(state: AppState) {
     MaterialTheme(colorScheme = lightColorScheme()) {
+        // The desktop's own library stands on its own — with or without a phone.
+        if (state.localView) {
+            LocalLibraryPane(state)
+            return@MaterialTheme
+        }
         if (state.api == null || state.status == null) {
             ConnectScreen(state)
             return@MaterialTheme
@@ -1170,6 +1192,7 @@ fun App(state: AppState) {
                             modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
                         )
                         OutlinedButton(onClick = { state.showSuggestions = true }) { Text("Merge suggestions") }
+                        TextButton(onClick = { state.localView = true }) { Text("This computer") }
                         ScaleMenu(state)
                         IconButton(onClick = { state.data?.library?.let { loadLibrary(state, it.id) } }) {
                             Icon(Icons.Filled.Refresh, "Refresh")

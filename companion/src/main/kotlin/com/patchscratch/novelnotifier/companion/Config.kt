@@ -13,7 +13,9 @@ data class CompanionConfig(
     val token: String = "",
     val libraryId: String = "",
     /** The Size setting: [UiScale.AUTO] follows the desktop, anything else is a factor. */
-    val uiScale: Double = UiScale.AUTO
+    val uiScale: Double = UiScale.AUTO,
+    /** The folder of the desktop's own library (Batch 7); blank until one is chosen. */
+    val libraryFolder: String = ""
 ) {
     val baseUrl: String get() = "http://$host"
     val valid: Boolean get() = host.isNotBlank() && token.isNotBlank()
@@ -23,6 +25,7 @@ data class CompanionConfig(
         .put("token", token)
         .put("libraryId", libraryId)
         .put("uiScale", uiScale)
+        .put("libraryFolder", libraryFolder)
         .toString()
 
     companion object {
@@ -39,7 +42,8 @@ data class CompanionConfig(
                     token = o.optString("token"),
                     libraryId = o.optString("libraryId"),
                     // Absent in files written before the setting existed: follow the desktop.
-                    uiScale = o.optDouble("uiScale", UiScale.AUTO)
+                    uiScale = o.optDouble("uiScale", UiScale.AUTO),
+                    libraryFolder = o.optString("libraryFolder")
                 )
             }.getOrDefault(CompanionConfig())
         }

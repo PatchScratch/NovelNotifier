@@ -25,7 +25,11 @@ import java.io.File
  */
 class LocalLibrary(private val home: File) {
 
-    data class Book(val path: String, val title: String, val author: String, val chapters: Int) {
+    data class Book(
+        val path: String, val title: String, val author: String, val chapters: Int,
+        /** The chapter the reader last opened in this book; 0 until it opens one. */
+        val lastChapter: Int = 0
+    ) {
         val id: String get() = path
         val file: File get() = File(path)
     }
@@ -75,6 +79,14 @@ class LocalLibrary(private val home: File) {
         return Scan(added, failed)
     }
 
+    /** Note where the reader is in a book, so the next session opens it there. */
+    fun markRead(book: Book, chapter: Int) {
+        synchronized(indexLock) {
+            val all = readIndex()
+            writeIndex(all.map { if (it.path == book.path) it.copy(lastChapter = chapter) else it })
+        }
+    }
+
     /** THE chapter list of a book: its own ToC, or its reading order. */
     suspend fun chapters(book: Book): List<Pair<String, String>> {
         val pub = open(book.file) ?: return emptyList()
@@ -102,7 +114,7 @@ class LocalLibrary(private val home: File) {
             val arr = JSONObject(indexFile.readText()).optJSONArray("books") ?: return emptyList()
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                Book(o.optString("path"), o.optString("title"), o.optString("author"), o.optInt("chapters", 0))
+                Book(o.optString("path"), o.optString("title"), o.optString("author"), o.optInt("chapters", 0), o.optInt("last", 0))
             }
         }.getOrDefault(emptyList())
     }
@@ -110,7 +122,10 @@ class LocalLibrary(private val home: File) {
     private fun writeIndex(books: List<Book>) {
         home.mkdirs()
         val arr = JSONArray()
-        books.forEach { arr.put(JSONObject().put("path", it.path).put("title", it.title).put("author", it.author).put("chapters", it.chapters)) }
+        books.forEach {
+            arr.put(JSONObject().put("path", it.path).put("title", it.title).put("author", it.author)
+                .put("chapters", it.chapters).put("last", it.lastChapter))
+        }
         TranslationEdits.writeTextAtomic(indexFile, JSONObject().put("version", 1).put("books", arr).toString())
     }
 }
