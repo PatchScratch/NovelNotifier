@@ -1,3 +1,4 @@
+import org.gradle.api.publish.maven.MavenPublication
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // NovelNotifier shared module — code compiled for BOTH Android (the shipping
@@ -19,6 +20,10 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
+    // The desktop companion is a Gradle build of its own and takes this
+    // module's JVM side from mavenLocal, as it takes readium-jvm:
+    // `./gradlew :shared:publishToMavenLocal` is part of the gate.
+    `maven-publish`
 }
 
 kotlin {
@@ -82,3 +87,17 @@ kotlin {
         }
     }
 }
+
+// --- to the desktop -----------------------------------------------------------------
+// `com.patchscratch.novelnotifier:shared-jvm:0.1.0-SNAPSHOT` in ~/.m2. The
+// companion re-reads it on every build (it never caches a changing module),
+// so publishing comes before the companion's tests in the gate. Only the JVM
+// side is published: the Android side never leaves this build's classpath.
+publishing {
+    publications.withType<MavenPublication>().configureEach {
+        groupId = "com.patchscratch.novelnotifier"
+        version = "0.1.0-SNAPSHOT"
+    }
+}
+tasks.matching { it.name.startsWith("publish") && it.name.contains("Android") && it.name.endsWith("ToMavenLocal") }
+    .configureEach { enabled = false }

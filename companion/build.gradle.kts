@@ -33,9 +33,13 @@ dependencies {
     // no longer carries it transitively — without this, packaged builds die
     // on first Dispatchers.Main use with "Module with the main dispatcher is
     // missing" (Wayne's live report, 2026-11-02). Version MUST match the
-    // resolved kotlinx-coroutines-core (1.8.1).
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.8.1")
+    // resolved kotlinx-coroutines-core — 1.11.0 since the shared module came in (Batch 7).
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
     testImplementation(kotlin("test"))
+    // Batch 7: the app's shared logic (parsers, serving, sync rules) and its
+    // port of Readium's parser, both published to ~/.m2 by the app's build.
+    implementation("com.patchscratch.novelnotifier:shared-jvm:0.1.0-SNAPSHOT")
+    implementation("org.readium.kotlin-toolkit:readium-streamer:3.4.0-jvm1")
 }
 
 tasks.test {
@@ -67,4 +71,10 @@ compose.desktop {
             }
         }
     }
+}
+
+// The shared module is re-published to ~/.m2 with every change; never settle
+// for yesterday's jar.
+configurations.all {
+    resolutionStrategy.cacheChangingModulesFor(0, "seconds")
 }
