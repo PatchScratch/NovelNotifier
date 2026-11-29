@@ -22,6 +22,11 @@ object EpubServing {
      * none; callers fall back to the reading order. This is what "the
      * internal ePub ToC working" means (Wayne, 2026-10-22): the chapter
      * list shows the titles the BOOK declares, in the book's order.
+     *
+     * A heading with no document of its own — `<li><span>Part One</span>`,
+     * which Readium gives the href "#" — is not a chapter: it has nothing
+     * behind it to serve, and as a row it only ever failed (Wayne,
+     * 2026-11-29: "do it"). Its children are still walked.
      */
     fun toc(pub: Publication): List<Pair<String, String>> {
         val out = mutableListOf<Pair<String, String>>()
@@ -29,7 +34,7 @@ object EpubServing {
             links.forEach { link ->
                 val title = link.title?.takeIf { it.isNotBlank() }
                 val href = link.href.toString()
-                if (title != null && href.isNotBlank()) out.add(title to href)
+                if (title != null && href.substringBefore('#').isNotBlank()) out.add(title to href)
                 walk(link.children)
             }
         }
@@ -90,22 +95,32 @@ object EpubServing {
         return runCatching { res.read().getOrNull() }.getOrNull()
     }
 
-    /** The document's `<title>`, blank when it has none. */
-    fun titleOf(doc: String): String =
-        Regex("<title[^>]*>([^<]*)</title>").find(doc)?.groupValues?.get(1)?.trim().orEmpty()
+    /**
+     * The document's `<title>`, blank when it has none, with the same
+     * entities decoded the paragraphs get — a title reading "One &amp; Only"
+     * was shown just like that (Wayne, 2026-11-29: "do it").
+     */
+    fun titleOf(doc: String): String {
+        val raw = Regex("<title[^>]*>([^<]*)</title>").find(doc)?.groupValues?.get(1) ?: ""
+        return decodeEntities(raw).trim()
+    }
 
     /** What sits inside `<body>`; the document itself when it has no body. */
     fun bodyOf(doc: String): String = doc.substringAfter("<body", doc).substringAfter(">", doc)
+
+    /** The entities an XHTML document writes for characters markup needs. */
+    private fun decodeEntities(raw: String): String = raw
+        .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
 
     /**
      * The paragraphs of a chapter: every `<p>` of its body with the tags
      * cleaned off, or — a body with no `<p>` at all — its lines.
      */
     fun paragraphs(html: String): List<String> {
-        fun cleanXml(raw: String): String = raw
-            .replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "")
-            .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-            .replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ").trim()
+        fun cleanXml(raw: String): String = decodeEntities(
+            raw.replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "")
+        ).trim()
         val body = bodyOf(html)
         var paras = Regex("<p[^>]*>([\\s\\S]*?)</p>").findAll(body)
             .map { m -> cleanXml(m.groupValues[1]) }

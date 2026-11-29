@@ -39,8 +39,9 @@ class EpubServingTest {
     fun paragraphsAreTheBodySonPElementsOrItsLines() {
         val doc = "<html><head><title>T &amp; U</title></head><body>" +
             "<p>First.</p><p>Second <b>bold</b> &lt;tick&gt;.</p><p></p><p>x</p></body></html>"
-        // the title is taken raw from the document, entities and all
-        assertEquals("T &amp; U", EpubServing.titleOf(doc))
+        // entities in the title are decoded, as the paragraphs' are
+        assertEquals("T & U", EpubServing.titleOf(doc))
+        assertEquals("", EpubServing.titleOf("<html><head></head><body></body></html>"))
         assertEquals(listOf("First.", "Second bold <tick>."), EpubServing.paragraphs(doc))
         // no <p> at all: the lines of the cleaned body
         val lines = "<html><body>Line one.<br/>Line two.\n\nLine three.</body></html>"
@@ -157,8 +158,8 @@ class EpubServingTest {
     @Test
     fun theBooksOwnTocIsTheChapterListFlattenedInBookOrder() = withBook { pub ->
         // Readium resolves hrefs from the container's root, which is what the zip entries are named by.
+        // "Part One" is a heading with no document of its own (href "#"): not a chapter, its child still is.
         val expected = listOf(
-            "Part One" to "#",
             "Chapter One" to "OEBPS/text/ch1.xhtml",
             "Chapter Two" to "OEBPS/text/ch2.xhtml#second"
         )
@@ -175,15 +176,13 @@ class EpubServingTest {
     @Test
     fun aChapterIsReadThroughItsSpineResourceEvenFromAFragmentHref() = withBook { pub ->
         val list = EpubServing.chapterList(pub)
-        val doc = EpubServing.chapterDocument(pub, list, 2) ?: error("chapter 2 missing")
+        val doc = EpubServing.chapterDocument(pub, list, 1) ?: error("chapter 1 missing")
         // read from the spine resource the fragment anchors in
         assertEquals("OEBPS/text/ch2.xhtml", doc.href)
         assertTrue(doc.text.contains("Only one."))
         assertEquals("Two", EpubServing.titleOf(doc.text))
         assertEquals(listOf("Only one."), EpubServing.paragraphs(doc.text))
-        // a ToC heading with no document of its own has nothing to serve — as on Android today
-        assertNull(EpubServing.chapterDocument(pub, list, 0))
-        assertNull(EpubServing.chapterDocument(pub, list, 3))
+        assertNull(EpubServing.chapterDocument(pub, list, 2))
         assertNull(EpubServing.chapterDocument(pub, list, -1))
     }
 
@@ -199,8 +198,8 @@ class EpubServingTest {
     @Test
     fun aChaptersParagraphsAndIllustrationsComeOutOfTheOpenedBook() = withBook { pub ->
         val list = EpubServing.chapterList(pub)
-        val doc = EpubServing.chapterDocument(pub, list, 1) ?: error("chapter 1 missing")
-        assertEquals("One &amp; Only", EpubServing.titleOf(doc.text))
+        val doc = EpubServing.chapterDocument(pub, list, 0) ?: error("chapter 0 missing")
+        assertEquals("One & Only", EpubServing.titleOf(doc.text))
         val paras = EpubServing.paragraphs(doc.text)
         assertEquals(listOf("First paragraph.", "Second bold paragraph."), paras)
         val refs = EpubServing.illustrations(EpubServing.bodyOf(doc.text), doc.href, paras.size)
