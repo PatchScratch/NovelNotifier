@@ -15,9 +15,13 @@ builds with, and the versions Readium 3.4.0 itself was built against
 
 ```
 ./gradlew :shared:compileKotlin :streamer:compileKotlin   # build
-./gradlew test                                             # Readium's own tests
+./gradlew test                                             # Readium's tests and the port's own
 ./gradlew publishToMavenLocal                              # jars into ~/.m2
+./gradlew -p dev/smoke run --args=<list>                   # open real EPUBs; <list> holds one path a line
 ```
+
+`dev/smoke/` is a consumer like any desktop app would be, and nothing else:
+not in `settings.gradle.kts`, not published, not run by `test`.
 
 Coordinates: `org.readium.kotlin-toolkit:readium-shared:3.4.0-jvm1` and
 `…:readium-streamer:3.4.0-jvm1` — the upstream group and names, a suffix
@@ -138,3 +142,18 @@ afterwards.
   - **The shadowing: seven call sites.** `Properties`, `Locator` (twice), `Metadata`, `PublicationCollection`, `ArchiveProperties` and the streamer's `ResourceAdapter` import Readium's extension as `toMapSkippingNulls` and call that. So a JSON null is dropped from `otherProperties`, `otherLocations`, `otherMetadata` and the rest, as on Android, instead of a Java `null` sitting in a `Map<String, Any>`. Readium's own `toMapTest()` alias still reaches the member.
 
   **This is a decision for Wayne, and it is not settled here.** The app's own `:shared` module already uses the same reference artifact on its JVM side, so its shared JSON code has these three differences from Android too. The options: accept them, reading numbers through `opt*`, never relying on key order and using the alias; vendor AOSP's own `org.json` (five files, Apache-2.0) for the port and `:shared` alike, which is exact, but puts `org.json` on the classpath twice if anything else ever brings the artifact; or turn decimals into `Double` at the app's own parse points.
+
+- **Step 9c, published, and opened with real books.** `./gradlew publishToMavenLocal` installs `readium-shared-3.4.0-jvm1.jar` (1.6 MB) and `readium-streamer-3.4.0-jvm1.jar` (320 KB), each with its sources and POM, under `~/.m2/repository/org/readium/kotlin-toolkit/`. The streamer's POM carries `readium-shared` and the rest, so a consumer needs one line.
+
+  The end-to-end check is `dev/smoke/` (see its README). It calls the port as the app's `ReadiumEngine` does on Android — `AssetRetriever(httpClient)`, `DefaultPublicationParser(httpClient, retriever, null, emptyList())`, `PublicationOpener(…).open(asset)` — and prints a book's structure, never its prose. It ran on four real books from Wayne's own collection, read-only. Each package file was also read independently, with Python's `zipfile` and `xml.etree`, as the reference:
+
+  | Book | The port says | The file says |
+  |---|---|---|
+  | English light novel, 25 MB | 32 in reading order, 19 resources, 10 contents entries, 2 landmarks; one spine entry has no file | 51 manifest items, 32 spine references; `Text/jln.xhtml` is listed and absent from the zip. The publisher's packaging error, reported correctly. |
+  | English light novel, 22 MB | 21, 16 and 18; 3 landmarks; cover 1800 × 2560 | 37 manifest items, 21 spine references, a cover image |
+  | Japanese novel with Adobe DRM, 11 MB | 61, 55, no contents | 116 manifest items, 61 spine references; every file but the package description is ciphertext |
+  | Japanese fixed-layout manga with Adobe DRM, 42 MB | 162 pages, 3 resources, 162 alternates | 327 manifest items: 162 pages, each with a `fallback` to its image. Readium makes an alternate of a fallback. |
+
+  What was read: every listed resource of all four books and the manga's alternates, 530 files and 102 MB. In the two readable books, every image and stylesheet reference inside the chapters (60 and 56) was resolved against its chapter's URL and read — the reader's path, `ReadiumEngine.bytesByHref`. One image from each was read again by Python straight out of the zip, and the CRC32 of the bytes matched on both, a ZIP32 entry and a ZIP64 entry. Opening took 12 to 158 ms.
+
+  Adobe DRM: the port has no key and returns those files as they are. Metadata and reading order come from the package description, which is not encrypted; the contents are empty because both navigation files are. The app on Android does the same with these books. A desktop library should say so instead of opening a book to garbage: the sniffer already recognises them, as `Specification.Adept`.
