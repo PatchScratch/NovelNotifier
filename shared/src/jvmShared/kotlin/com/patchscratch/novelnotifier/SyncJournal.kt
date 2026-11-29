@@ -18,7 +18,8 @@ import java.io.RandomAccessFile
  * that made the change — this device, or a peer whose change was applied
  * here — so a pull can leave a caller's own work out and nothing echoes
  * back. Past [COMPACT_ABOVE_LINES] the file is rewritten with only the
- * latest entry of each thing, whole-or-nothing.
+ * latest entry of each thing, whole-or-nothing — and, when that leaves it
+ * just as long, not again until it has grown by a quarter.
  *
  * File-based so the Android app and the desktop share one implementation.
  * Every method is synchronized.
@@ -53,7 +54,7 @@ class SyncJournal(
         }
         file.appendText(entry.toJson().toString() + "\n")
         lastSeqCached = entry.seq
-        if (lineCount() > COMPACT_ABOVE_LINES) compact() else lineCountCached++
+        if (lineCount() > compactAbove()) compact() else lineCountCached++
         return entry
     }
 
@@ -84,13 +85,29 @@ class SyncJournal(
         val kept = latest.values.sortedBy { it.seq }
         TranslationEdits.writeTextAtomic(file, kept.joinToString("") { it.toJson().toString() + "\n" })
         lineCountCached = kept.size
+        compactedTo = kept.size
+        compactions++
         return all.size - kept.size
     }
+
+    /**
+     * When a compaction is worth a rewrite. Past [COMPACT_ABOVE_LINES] lines
+     * the file is compacted — but a log of that many DIFFERENT things cannot
+     * shrink, so it is then left alone until it has grown by a quarter
+     * again. Otherwise every append past that size would rewrite the whole
+     * file: a large install's bootstrap names thousands of things at once.
+     */
+    private fun compactAbove(): Int = maxOf(COMPACT_ABOVE_LINES, compactedTo + COMPACT_ABOVE_LINES / 4)
+
+    /** How many times the log has been rewritten. */
+    @get:Synchronized var compactions = 0
+        private set
 
     // --- internals -----------------------------------------------------------
 
     private var lastSeqCached = -1L
     private var lineCountCached = -1
+    private var compactedTo = 0
 
     private fun lastSeq(): Long {
         if (lastSeqCached < 0) lastSeqCached = readAll().lastOrNull()?.seq ?: 0L

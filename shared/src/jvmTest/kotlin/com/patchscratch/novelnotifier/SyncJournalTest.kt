@@ -118,6 +118,26 @@ class SyncJournalTest {
     }
 
     @Test
+    fun aLogOfManyDifferentThingsIsNotRewrittenOnEveryAppend() = journal { j, f ->
+        // A bootstrap names thousands of DIFFERENT things: a compaction
+        // cannot shrink that, and must not then rewrite it on every append.
+        val above = SyncJournal.COMPACT_ABOVE_LINES
+        for (i in 1..above + 1) j.append("me", "site", siteKey("s", "c$i"))
+        for (i in 1..100) j.append("me", "site", siteKey("s", "d$i"))
+        assertEquals(1, j.compactions)
+        assertEquals(above + 101, f.readLines().size)
+        // A good many more appends leave it alone…
+        for (i in 1..above / 8) j.append("me", "site", siteKey("s", "e$i"))
+        assertEquals(1, j.compactions)
+        // …until a quarter more has gathered.
+        for (i in 1..above / 4 + 50) j.append("me", "site", siteKey("s", "f$i"))
+        assertEquals(2, j.compactions)
+        val named = above + 1 + 100 + above / 8 + above / 4 + 50
+        assertEquals(named, j.since(0L, limit = 100_000).entries.size)
+        assertEquals(named, f.readLines().size)
+    }
+
+    @Test
     fun aTornLastLineIsSkippedAndNumberingCarriesOn() = journal(setup = { f ->
         f.parentFile.mkdirs()
         f.writeText("""{"seq":1,"at":5,"origin":"me","kind":"site","key":{"series":"s","chapter":"c1"}}""" + "\n" +
