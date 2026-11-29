@@ -46,17 +46,18 @@ object TranslationSync {
         val lost = arrayOfNulls<String>(n)
         var tookRemote = false
 
-        // Take paragraph [i] from one side; a conflict's loser replaces
-        // whatever that side had on record.
+        // Take paragraph [i] from one side. Whatever either side kept as a
+        // loser travels with it, and this conflict's loser joins them — an
+        // earlier loser is never dropped.
         fun take(i: Int, right: Boolean, loser: String? = null) {
             val p = if (right) rs else ls
             val m = if (right) rm else lm
+            val other = if (right) lm else rm
             text[i] = p.getOrNull(i)
             edited[i] = m.edited.getOrNull(i) == true
             at[i] = m.editTime(i)
             lifted[i] = m.liftTime(i)
-            lost[i] = m.loser(i)
-            if (loser != null) lost[i] = loser
+            lost[i] = keepLoser(keepLoser(m.loser(i), other.loser(i)), loser)
             if (right) tookRemote = true
         }
 
@@ -74,12 +75,9 @@ object TranslationSync {
                     val ra = rm.editTime(i)
                     when {
                         // The same state on both sides (one edit, already
-                        // shared): keep what is on record here — the other
-                        // copy may lack the loser we keep.
-                        lt == rt && le == re && la == ra -> {
-                            take(i, right = false)
-                            if (lm.loser(i).isEmpty()) lost[i] = rm.loser(i)
-                        }
+                        // shared): keep what is on record here, plus
+                        // anything the other copy kept.
+                        lt == rt && le == re && la == ra -> take(i, right = false)
                         le && re ->
                             // Two edits: the newer wins. A clock tie is
                             // broken by text, the same way on both sides.
@@ -117,11 +115,25 @@ object TranslationSync {
         return if (merged == local.copy(meta = local.meta.padded(n))) local else merged
     }
 
-    /** Winner first; the loser when the two differ, for a conflict copy. */
+    /** Winner first; the loser when the two differ, for a conflict copy. An empty file is no loser. */
     fun mergeLock(local: LockFile?, incoming: LockFile): Pair<LockFile, LockFile?> {
         if (local == null) return incoming to null
         if (local.content == incoming.content) return local to null
-        return if (incoming.updatedAt > local.updatedAt) incoming to local else local to incoming
+        return if (incoming.updatedAt > local.updatedAt) {
+            incoming to local.takeIf { it.content.isNotBlank() }
+        } else {
+            local to incoming.takeIf { it.content.isNotBlank() }
+        }
+    }
+
+    /**
+     * Losers are kept one per line. [kept] is what is already on record,
+     * [lost] what joins it; nothing is dropped and nothing is written twice.
+     */
+    private fun keepLoser(kept: String, lost: String?): String {
+        val lines = kept.split('\n').filter { it.isNotEmpty() }.toMutableList()
+        lost?.split('\n')?.forEach { if (it.isNotEmpty() && it !in lines) lines.add(it) }
+        return lines.joinToString("\n")
     }
 
     // --- wire format (the LAN API's JSON) -------------------------------------

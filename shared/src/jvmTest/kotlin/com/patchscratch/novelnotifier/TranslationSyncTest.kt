@@ -90,6 +90,34 @@ class TranslationSyncTest {
     }
 
     @Test
+    fun everyLoserIsKeptAcrossSequentialConflicts() {
+        var here = edited("a", "FIRST b", index = 1, at = 10L)
+        here = TranslationSync.mergeChapter(here, edited("a", "SECOND b", index = 1, at = 20L))
+        assertEquals("SECOND b", here.paragraphs[1])
+        assertEquals(listOf("", "FIRST b"), losers(here))
+        here = TranslationSync.mergeChapter(here, edited("a", "THIRD b", index = 1, at = 30L))
+        assertEquals("THIRD b", here.paragraphs[1])
+        assertEquals(listOf("", "FIRST b\nSECOND b"), losers(here))
+        // the oldest arriving late again: kept once, not twice
+        here = TranslationSync.mergeChapter(here, edited("a", "FIRST b", index = 1, at = 10L))
+        assertEquals("THIRD b", here.paragraphs[1])
+        assertEquals(listOf("", "FIRST b\nSECOND b"), losers(here))
+    }
+
+    @Test
+    fun aWinnerArrivingFromElsewhereBringsItsOwnLoserAlong() {
+        // they already beat "OLD b" and kept it; my correction is older than their edit
+        val here = edited("a", "MINE b", index = 1, at = 15L)
+        val theirs = edited("a", "THEIRS b", index = 1, at = 25L, loser = "OLD b")
+        val merged = TranslationSync.mergeChapter(here, theirs)
+        assertEquals("THEIRS b", merged.paragraphs[1])
+        assertEquals(listOf("", "OLD b\nMINE b"), losers(merged))
+        // and when their copy comes back without my loser, mine stays on record
+        val again = TranslationSync.mergeChapter(merged, theirs)
+        assertEquals(listOf("", "OLD b\nMINE b"), losers(again))
+    }
+
+    @Test
     fun anOlderEditDoesNotDisplaceANewerOneButIsKept() {
         val local = edited("a", "MINE b", index = 1, at = 9L)
         val merged = TranslationSync.mergeChapter(local, edited("a", "old b", index = 1, at = 4L))
@@ -211,5 +239,17 @@ class TranslationSyncTest {
         val (winner, loser) = TranslationSync.mergeLock(lock("mine", 10L), lock("theirs", 10L))
         assertEquals("mine", winner.content)
         assertEquals("theirs", loser?.content)
+    }
+
+    @Test
+    fun anEmptyFileIsNoLoser() {
+        // the file was blank here; their content simply takes it
+        val (winner, loser) = TranslationSync.mergeLock(lock("", 10L), lock("theirs", 20L))
+        assertEquals("theirs", winner.content)
+        assertNull(loser)
+        // and a blank arriving over content loses without becoming a "copy"
+        val (kept, theirBlank) = TranslationSync.mergeLock(lock("mine", 30L), lock("", 20L))
+        assertEquals("mine", kept.content)
+        assertNull(theirBlank)
     }
 }

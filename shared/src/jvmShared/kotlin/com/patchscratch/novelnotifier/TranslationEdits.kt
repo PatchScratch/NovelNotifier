@@ -28,8 +28,9 @@ object TranslationEdits {
      * It has to outlive a re-translate: a device that still holds the old
      * edit must not send it back (TranslationSync).
      *
-     * [superseded] keeps the edit a newer one replaced when two devices
-     * corrected the same paragraph — the loser is never simply dropped.
+     * [superseded] keeps the edits a newer one replaced when devices
+     * corrected the same paragraph — a loser is never simply dropped, and
+     * several are kept one per line.
      *
      * [updatedAt] is when this translation was last written by anyone
      * (translate, edit, lift, sync); 0 = unknown. The lists may be shorter

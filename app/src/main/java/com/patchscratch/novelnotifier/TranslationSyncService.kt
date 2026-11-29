@@ -111,6 +111,8 @@ class TranslationSyncService(private val ctx: Context) {
         val f = XlateStack.file(ctx, seriesKey, name)
         val local = if (f.isFile) TranslationSync.LockFile(XlateStack.read(f), f.lastModified()) else null
         val incoming = TranslationSync.LockFile(c.optString("content"), c.optLong("at", System.currentTimeMillis()))
+        // An empty file where this device has none is not a change to make.
+        if (local == null && incoming.content.isBlank()) { skipped.put(reason(c, "empty")); return }
         val (winner, loser) = TranslationSync.mergeLock(local, incoming)
         var written = true
         if (winner === incoming) {
@@ -154,11 +156,13 @@ class TranslationSyncService(private val ctx: Context) {
             val seriesKey = e.key.optString("series")
             val name = e.key.optString("name")
             val f = XlateStack.file(ctx, seriesKey, name)
-            if (!f.isFile) return null
+            // An empty file has nothing to carry to another device.
+            val content = if (f.isFile) XlateStack.read(f) else return null
+            if (content.isBlank()) return null
             val series = publicSeries(seriesKey)
             if (TranslationKeys.isLibrarySeries(seriesKey) && series.isBlank()) return null
             JSONObject().put("kind", "lock").put("scope", scopeOf(seriesKey)).put("series", series)
-                .put("name", name).put("at", f.lastModified()).put("content", XlateStack.read(f))
+                .put("name", name).put("at", f.lastModified()).put("content", content)
         }
         else -> null
     }
