@@ -6,7 +6,6 @@
 
 package org.readium.r2.streamer.parser
 
-import android.content.Context
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.Try
 import org.readium.r2.shared.util.asset.Asset
@@ -61,7 +60,6 @@ public interface PublicationParser {
  * @param assetRetriever Opens assets in case of indirection.
  */
 public class DefaultPublicationParser(
-    context: Context,
     private val httpClient: HttpClient,
     assetRetriever: AssetRetriever,
     pdfFactory: PdfDocumentFactory<*>?,
@@ -69,8 +67,8 @@ public class DefaultPublicationParser(
 ) : PublicationParser by CompositePublicationParser(
     additionalParsers + listOfNotNull(
         EpubParser(httpClient),
-        pdfFactory?.let { PdfParser(context, it) },
-        ReadiumWebPubParser(context, httpClient, pdfFactory),
+        pdfFactory?.let { PdfParser(it) },
+        ReadiumWebPubParser(httpClient, pdfFactory),
         ImageParser(assetRetriever),
         AudioParser(assetRetriever)
     )

@@ -38,18 +38,17 @@ made. Each step was recompiled before the next began.
 | 4 | `@Parcelize`, `Parcelable`, `@IgnoredOnParcel`, `@TypeParceler`, `Parcel` | 30 | Removed. Android's IPC has no counterpart on the desktop. |
 | 5 | `R.string.*` (Android resources) | 2 | Removed from the port. An accessibility display helper for the navigator; nothing in the parser uses it. |
 | 6 | `android.net.Uri`, `UrlQuerySanitizer` | 5 | `Url`, `String`, `HttpRequest`: re-implemented on `java.net.URI`. `ContentResolver`, `ContentResource`: removed. |
-| 7 | `android.graphics.Bitmap`, `BitmapFactory`, `android.util.Size` | 4 | `Bitmap`, `Decoding`, `CoverService`: re-implemented on `java.awt.image.BufferedImage` and `ImageIO`. `PdfDocument`: removed. |
+| 7 | `android.graphics.Bitmap`, `BitmapFactory`, `android.util.Size` | 4 | `Bitmap`, `Decoding`, `CoverService`, `PdfDocument`: re-implemented on `java.awt.image.BufferedImage` and `ImageIO`. |
 | 8 | `android.icu.text.*` (`BreakIterator`, `Collator`, `StringSearch`), `android.os.Build` | 2 | Mapped to `java.text`. |
-| 9 | `ContentResolver`, `MediaStore`, `Context`, `ComponentCallbacks2`, `Bundle` | 11 | The `content://` resource classes and the PDF renderer were removed; `MemoryObserver` and `CacheService` lost their Android half. |
+| 9 | `ContentResolver`, `MediaStore`, `Context`, `ComponentCallbacks2`, `Bundle` | 11 | The `content://` resource classes were removed; `MemoryObserver` and `CacheService` lost their Android half; `DefaultPublicationParser`, `ReadiumWebPubParser` and `PdfParser` take no `Context`. |
 
-Six files were removed outright, all Android-only; the pristine commit
+Five files were removed outright, all Android-only; the pristine commit
 `5e4271d` still has them:
 
 | File | Why it is Android-only |
 |---|---|
 | `accessibility/AccessibilityDisplayString.kt` | Strings from Android resources |
 | `accessibility/AccessibilityMetadataDisplayGuide.kt` | Strings from Android resources |
-| `util/pdf/PdfDocument.kt` | `android.graphics.pdf.PdfRenderer` |
 | `util/content/ContentResource.kt` | `content://` URIs |
 | `util/content/ContentResourceFactory.kt` | `content://` URIs |
 | `extensions/ContentResolver.kt` | `content://` URIs |
@@ -58,6 +57,11 @@ They were removed rather than excluded in the build script: a source-set
 `exclude` on these files did not reach the compile task's sources under
 this Kotlin plugin (checked with an init-script probe), so the script
 would have looked right and done nothing.
+
+A sixth file, `util/pdf/PdfDocument.kt`, was removed in the same step and
+brought back in step 9. That was a mistake of mine: it is the interface a
+PDF engine plugs into, and only one line of it, `cover(context)`, was
+Android's.
 
 Each step below records what was actually done and what the compiler said
 afterwards.
@@ -68,8 +72,7 @@ afterwards.
 - **Build added:** the first compile of the untouched sources gave the list above: 1,271 errors in 63 files.
 - **Steps 1–3, no source edits:** `org.json`, `kxml2` and the `Timber` shim as dependencies. 684 errors in 50 files. Nothing about JSON, XML or logging is left in the compiler's list.
 - **Step 4, Parcelable removed:** in 30 files — the `@Parcelize`, `@IgnoredOnParcel`, `@TypeParceler` and `@WriteWith` annotations, their imports, `Parcelable` in supertype lists, and the two custom parcelers (`InstantParceler`, `JSONParceler`). A script did the repetitive part; the two leftovers it missed were finished by hand. 485 errors in 25 files.
-- **Step 5, Android-only classes removed:** the six files below the table. What referred to them was edited: `DefaultResourceFactory` and `AssetRetriever` take no `ContentResolver`; `InMemoryCacheService` takes no `Context` and registers no component callbacks; `MemoryObserver` keeps `Level` and `onTrimMemory`, and loses the Android adapter. 232 errors in 15 files — from here on, every file left needs real work.
-- **Step 6, `Url` on `java.net.URI`:** `Url`, `AbsoluteUrl` and `RelativeUrl` now hold a `java.net.URI`. Android's `Uri` keeps a URL as written and edits it one piece at a time through its `Builder`; a new internal helper, `util/RawUrl.kt`, does the same on the raw string (split with the regular expression of RFC 3986 appendix B, replace a piece, put it back together), so a piece that was not edited comes out byte for byte. Encoding and decoding follow Android's `Uri.encode` and `Uri.decode`, read off AOSP's source rather than from memory: the kept set is `A-Z a-z 0-9 _ - ! . ~ ' ( ) *` plus the allowed characters, UTF-8, upper-case hex; a path is cut on `/` before its segments are decoded. `String.kt` uses the same encoder. `HttpRequest.extras` is a `Map<String, Any>` instead of a `Bundle` (`DefaultHttpClient` keeps its redirect count in it). 96 errors in 5 files — only images (step 7) and ICU (step 8) are left.
+- **Step 5, Android-only classes removed:** the six files below the table. What referred to them was edited: `DefaultResourceFactory` and `AssetRetriever` take no `ContentResolver`; `InMemoryCacheService` takes no `Context` and registers no component callbacks; `MemoryObserver` keeps `Level` and `onTrimMemory`, and loses the Android adapter. 232 errors in 15 files — from here on, every file left needs real work.- **Step 6, `Url` on `java.net.URI`:** `Url`, `AbsoluteUrl` and `RelativeUrl` now hold a `java.net.URI`. Android's `Uri` keeps a URL as written and edits it one piece at a time through its `Builder`; a new internal helper, `util/RawUrl.kt`, does the same on the raw string (split with the regular expression of RFC 3986 appendix B, replace a piece, put it back together), so a piece that was not edited comes out byte for byte. Encoding and decoding follow Android's `Uri.encode` and `Uri.decode`, read off AOSP's source rather than from memory: the kept set is `A-Z a-z 0-9 _ - ! . ~ ' ( ) *` plus the allowed characters, UTF-8, upper-case hex; a path is cut on `/` before its segments are decoded. `String.kt` uses the same encoder. `HttpRequest.extras` is a `Map<String, Any>` instead of a `Bundle` (`DefaultHttpClient` keeps its redirect count in it). 96 errors in 5 files — only images (step 7) and ICU (step 8) are left.
 
   Gone from the API: `Uri.toUrl()`, `Uri.toAbsoluteUrl()`, `Uri.toRelativeUrl()` and `Url.toUri()`, since there is no `android.net.Uri` here.
 
@@ -95,10 +98,16 @@ afterwards.
   - Scaling an opaque image with bilinear `drawImage` leaves no dark fringe at the edges, at 1000 → 300 or 1000 → 333. (AWT is known for that fringe; it did not show.)
   - `ImageIO.write(image, "jpeg", …)` returns false for an image that has an alpha channel. Android's `compress(JPEG)` dropped the alpha itself. So a caller that wants JPEG must drop the alpha first, and `scaleToFit` does not add one to an image that had none.
 
-- **Step 8, Android's ICU to `java.text`:** `IcuTextTokenizer` uses `java.text.BreakIterator` with the publication's language. Those are the JDK's rules, not ICU's, so tokens can differ for some languages; The port keeps the class name, so code written against Readium's API does not change.. `NaiveTextTokenizer` is the same iterator with the default locale, and `DefaultTextContentTokenizer` always picks the first: the Android-version check is gone.
+- **Step 8, Android's ICU to `java.text`:** `IcuTextTokenizer` uses `java.text.BreakIterator` with the publication's language. Those are the JDK's rules, not ICU's, so tokens can differ for some languages. The port keeps the class name, so code written against Readium's API does not change. `NaiveTextTokenizer` is the same iterator with the default locale, and `DefaultTextContentTokenizer` always picks the first: the Android-version check is gone.
 
   `IcuAlgorithm` (`StringSearchService`) is the one class **re-implemented** rather than re-mapped. The JDK has no collation-based substring search, so both strings are folded — decomposed, combining marks dropped, lower-cased, each as the options allow — the folded query is looked up, and an index map turns a hit back into a range of the original text. Whole-word matches are checked against a word `BreakIterator`. This also lifts the FIXME Android had: a case-sensitive search works without diacritic sensitivity.
 
   `com.ibm.icu:icu4j` (about 14 MB) would give Android's exact rules with an import swap, if search parity ever matters. NovelNotifier uses neither the search nor the tokenizer today.
 
   **`:shared` compiles. 1,271 errors in 63 files become 0.**
+
+- **Step 9, the streamer:** 66 errors in 6 files, and `:shared:compileKotlin :streamer:compileKotlin` succeeds.
+
+  - `PdfDocument.kt` is back from the pristine commit, with one line ported: `cover()` returns a `BufferedImage` and takes no `Context`. The port ships the **interface** a PDF engine plugs into, not an engine: Android had none either, an app supplies a `PdfDocumentFactory`, and NovelNotifier passes `null` (it opens no PDFs). `PdfParser`, `PdfPositionsService` and `LcpdfPositionsService` are untouched by that.
+  - `DefaultPublicationParser`, `ReadiumWebPubParser` and `PdfParser` take no `android.content.Context`; it only reached `InMemoryCacheService.createFactory(context)` and `cover(context)`. **This is an API change**: the Android call in the app, `DefaultPublicationParser(context, httpClient, retriever, null, emptyList())`, is on the JVM `DefaultPublicationParser(httpClient, retriever, null, emptyList())`.
+  - `StringExt.kt` drops the Koi library. `sha1()` and `toHexByteArray()` derive the key that de-obfuscates EPUB fonts (`EpubDeobfuscator`), so they had to be exact: read off Koi's bytecode, `sha1` is SHA-1 over the UTF-8 bytes, which `MessageDigest` gives here; the hex string is two characters per byte either way.

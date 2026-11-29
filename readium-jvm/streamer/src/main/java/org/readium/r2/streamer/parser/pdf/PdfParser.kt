@@ -8,7 +8,6 @@
 
 package org.readium.r2.streamer.parser.pdf
 
-import android.content.Context
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.publication.*
@@ -31,11 +30,8 @@ import org.readium.r2.streamer.parser.PublicationParser
  */
 @OptIn(ExperimentalReadiumApi::class)
 public class PdfParser(
-    context: Context,
     private val pdfFactory: PdfDocumentFactory<*>,
 ) : PublicationParser {
-
-    private val context = context.applicationContext
 
     override suspend fun parse(
         asset: Asset,
@@ -69,9 +65,9 @@ public class PdfParser(
         )
 
         val servicesBuilder = Publication.ServicesBuilder(
-            cache = InMemoryCacheService.createFactory(context),
+            cache = InMemoryCacheService.createFactory(),
             positions = PdfPositionsService.Companion::create,
-            cover = document.cover(context)?.let { InMemoryCoverService.createFactory(it) }
+            cover = document.cover()?.let { InMemoryCoverService.createFactory(it) }
         )
 
         val publicationBuilder = Publication.Builder(manifest, container, servicesBuilder)

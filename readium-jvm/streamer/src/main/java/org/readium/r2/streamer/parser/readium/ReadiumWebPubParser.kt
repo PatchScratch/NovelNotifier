@@ -8,7 +8,6 @@
 
 package org.readium.r2.streamer.parser.readium
 
-import android.content.Context
 import org.readium.r2.shared.DelicateReadiumApi
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
@@ -60,7 +59,6 @@ import timber.log.Timber
  */
 @OptIn(ExperimentalReadiumApi::class)
 public class ReadiumWebPubParser(
-    private val context: Context? = null,
     private val httpClient: HttpClient,
     private val pdfFactory: PdfDocumentFactory<*>?,
     private val epubReflowablePositionsStrategy: EpubPositionsService.ReflowableStrategy = EpubPositionsService.ReflowableStrategy.recommended,
@@ -101,7 +99,7 @@ public class ReadiumWebPubParser(
             ?.let { return Try.failure(it) }
 
         val servicesBuilder = Publication.ServicesBuilder().apply {
-            cacheServiceFactory = InMemoryCacheService.createFactory(context)
+            cacheServiceFactory = InMemoryCacheService.createFactory()
 
             positionsServiceFactory = when {
                 manifest.conformsTo(Publication.Profile.PDF) && formatSpecification.conformsTo(
