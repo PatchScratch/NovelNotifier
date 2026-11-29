@@ -13,7 +13,7 @@ import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
 import org.readium.r2.shared.extensions.optNullableBoolean
 import org.readium.r2.shared.extensions.optNullableLong
-import org.readium.r2.shared.extensions.toMap
+import org.readium.r2.shared.extensions.toMap as toMapSkippingNulls
 import org.readium.r2.shared.util.resource.Resource
 
 /**
@@ -64,6 +64,6 @@ public var Resource.Properties.Builder.archive: ArchiveProperties?
         if (value == null) {
             remove(ARCHIVE_KEY)
         } else {
-            put(ARCHIVE_KEY, value.toJSON().toMap())
+            put(ARCHIVE_KEY, value.toJSON().toMapSkippingNulls())
         }
     }

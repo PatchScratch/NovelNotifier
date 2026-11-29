@@ -18,7 +18,12 @@ import org.readium.r2.shared.JSONable
 import timber.log.Timber
 
 /**
- * Unwraps recursively the [JSONObject] to a [Map<String, Any>].
+ * Unwraps recursively the [JSONObject] to a [Map<String, Any>], leaving out the JSON nulls.
+ *
+ * On the JVM, the reference `org.json` has a `toMap()` member. It takes precedence over this
+ * extension wherever the call is written `json.toMap()`, and it keeps a null. Readium's own
+ * call sites import this one under another name, `toMapSkippingNulls`, to stay as on Android.
+ * See PORT.md.
  */
 @InternalReadiumApi
 public fun JSONObject.toMap(): Map<String, Any> {

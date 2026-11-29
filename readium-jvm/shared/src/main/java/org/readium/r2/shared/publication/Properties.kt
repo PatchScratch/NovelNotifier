@@ -14,7 +14,7 @@ package org.readium.r2.shared.publication
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
-import org.readium.r2.shared.extensions.toMap
+import org.readium.r2.shared.extensions.toMap as toMapSkippingNulls
 
 /**
  * Properties associated to the linked resource.
@@ -58,7 +58,7 @@ public data class Properties(
          * Creates a [Properties] from its RWPM JSON representation.
          */
         public fun fromJSON(json: JSONObject?): Properties = Properties(
-            otherProperties = json?.toMap() ?: emptyMap()
+            otherProperties = json?.toMapSkippingNulls() ?: emptyMap()
         )
     }
 }

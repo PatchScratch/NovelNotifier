@@ -17,6 +17,7 @@ import org.readium.r2.shared.DelicateReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
 import org.readium.r2.shared.extensions.*
+import org.readium.r2.shared.extensions.toMap as toMapSkippingNulls
 import org.readium.r2.shared.toJSON
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.fromLegacyHref
@@ -102,7 +103,7 @@ public data class Locator(
                     progression = progression,
                     position = position,
                     totalProgression = totalProgression,
-                    otherLocations = json?.toMap() ?: emptyMap()
+                    otherLocations = json?.toMapSkippingNulls() ?: emptyMap()
                 )
             }
         }
@@ -296,7 +297,7 @@ public data class LocatorCollection(
                 return Metadata(
                     localizedTitle = localizedTitle,
                     numberOfItems = numberOfItems,
-                    otherMetadata = json.toMap()
+                    otherMetadata = json.toMapSkippingNulls()
                 )
             }
         }

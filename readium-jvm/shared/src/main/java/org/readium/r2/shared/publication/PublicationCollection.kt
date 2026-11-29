@@ -17,7 +17,7 @@ import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
 import org.readium.r2.shared.extensions.mapNotNull
 import org.readium.r2.shared.extensions.putIfNotEmpty
-import org.readium.r2.shared.extensions.toMap
+import org.readium.r2.shared.extensions.toMap as toMapSkippingNulls
 import org.readium.r2.shared.util.logging.WarningLogger
 import org.readium.r2.shared.util.logging.log
 
@@ -66,7 +66,7 @@ public data class PublicationCollection(
                         json.remove("links") as? JSONArray,
                         warnings
                     )
-                    metadata = (json.remove("metadata") as? JSONObject)?.toMap()
+                    metadata = (json.remove("metadata") as? JSONObject)?.toMapSkippingNulls()
                     subcollections = collectionsFromJSON(
                         json,
                         warnings

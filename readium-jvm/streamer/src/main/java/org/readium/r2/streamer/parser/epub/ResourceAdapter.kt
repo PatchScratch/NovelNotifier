@@ -9,7 +9,7 @@
 package org.readium.r2.streamer.parser.epub
 
 import org.readium.r2.shared.InternalReadiumApi
-import org.readium.r2.shared.extensions.toMap
+import org.readium.r2.shared.extensions.toMap as toMapSkippingNulls
 import org.readium.r2.shared.publication.Href
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Properties
@@ -101,7 +101,7 @@ internal class ResourceAdapter(
         if (coverId != null && item.id == coverId) rels.add("cover")
 
         encryptionData[item.href]?.let {
-            properties["encrypted"] = it.toJSON().toMap()
+            properties["encrypted"] = it.toJSON().toMapSkippingNulls()
         }
 
         return Pair(rels, Properties(properties))

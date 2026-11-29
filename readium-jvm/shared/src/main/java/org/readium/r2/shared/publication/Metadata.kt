@@ -17,7 +17,7 @@ import org.readium.r2.shared.extensions.optPositiveInt
 import org.readium.r2.shared.extensions.optStringsFromArrayOrSingle
 import org.readium.r2.shared.extensions.putIfNotEmpty
 import org.readium.r2.shared.extensions.toInstant
-import org.readium.r2.shared.extensions.toMap
+import org.readium.r2.shared.extensions.toMap as toMapSkippingNulls
 import org.readium.r2.shared.util.Language
 import org.readium.r2.shared.util.logging.WarningLogger
 import org.readium.r2.shared.util.logging.log
@@ -357,7 +357,7 @@ public data class Metadata(
                 belongsTo = belongsTo.toMap(),
                 tdm = tdm,
                 layout = layout,
-                otherMetadata = json.toMap()
+                otherMetadata = json.toMapSkippingNulls()
             )
         }
     }
