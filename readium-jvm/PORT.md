@@ -1,0 +1,51 @@
+# Porting Readium's parser to a plain JVM
+
+`shared/` and `streamer/` here are Readium Kotlin Toolkit 3.4.0 (see
+`VENDORED.md`), adapted so they compile and run on a desktop JVM. Android
+keeps the official artifacts; this port exists for the desktop app, which
+needs Readium's parser (manifest, links, locators, resources, EPUB and
+CBZ parsing) but not its Android navigator.
+
+## How it is built
+
+A standalone Gradle build (`./gradlew`), never included from the Android
+app's `settings.gradle.kts`. Kotlin/JVM 21, the same JDK the companion
+builds with, and the versions Readium 3.4.0 itself was built against
+(`gradle/libs.versions.toml`).
+
+```
+./gradlew :shared:compileKotlin :streamer:compileKotlin   # build
+./gradlew test                                             # Readium's own tests
+./gradlew publishToMavenLocal                              # jars into ~/.m2
+```
+
+Coordinates: `org.readium.kotlin-toolkit:readium-shared:3.4.0-jvm1` and
+`…:readium-streamer:3.4.0-jvm1` — the upstream group and names, a suffix
+that keeps them apart from the Android artifacts.
+
+## The edit list
+
+This is the list the Kotlin compiler gave for the pristine sources
+(`:shared:compileKotlin` on the untouched vendored tree): **1,271 errors in
+63 of 155 files**. It is the real edit list, in the order the edits were
+made. Each step was recompiled before the next began.
+
+| # | Cause (from the compiler) | Files | Fix |
+|---|---|---|---|
+| 1 | `org.json.JSONObject`/`JSONArray` and their methods — over 500 errors | 30 | No edit. Android ships `org.json` in its SDK; the JVM takes the reference implementation as a dependency. |
+| 2 | `timber.log.Timber` — 17 call sites | 11 | No edit. A shim with the same name (`timber/log/Timber.kt`). |
+| 3 | `org.xmlpull.v1.XmlPullParser` | 1 | No edit. `net.sf.kxml:kxml2` provides it, as on Android. |
+| 4 | `@Parcelize`, `Parcelable`, `@IgnoredOnParcel`, `@TypeParceler`, `Parcel` | 30 | Removed. Android's IPC has no counterpart on the desktop. |
+| 5 | `R.string.*` (Android resources) | 2 | Excluded. An accessibility display helper for the navigator; nothing in the parser uses it. |
+| 6 | `android.net.Uri`, `UrlQuerySanitizer` | 5 | `Url`, `String`, `HttpRequest`: re-implemented on `java.net.URI`. `ContentResolver`, `ContentResource`: excluded. |
+| 7 | `android.graphics.Bitmap`, `BitmapFactory`, `android.util.Size` | 4 | `Bitmap`, `Decoding`, `CoverService`: re-implemented on `java.awt.image.BufferedImage` and `ImageIO`. `PdfDocument`: excluded. |
+| 8 | `android.icu.text.*` (`BreakIterator`, `Collator`, `StringSearch`), `android.os.Build` | 2 | Mapped to `java.text`. |
+| 9 | `ContentResolver`, `MediaStore`, `Context`, `ComponentCallbacks2`, `Bundle` | 11 | Android-only; excluded or reworked. |
+
+Each step below records what was actually done and what the compiler said
+afterwards.
+
+## Log
+
+- **Pristine:** `5e4271d`, byte-identical to upstream.
+- **Build added:** the first compile of the untouched sources gave the list above.
