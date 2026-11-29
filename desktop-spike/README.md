@@ -49,7 +49,8 @@ Arguments:
 | `Main.kt` | the window |
 | `Memory.kt` | Pss from `/proc` |
 
-Screenshots and `results.txt` go to `run/`, which is not kept in git.
+Screenshots, `results.txt` and the timestamped `spike.log` go to `run/`, which is not kept
+in git.
 
 ## Things learned the hard way
 

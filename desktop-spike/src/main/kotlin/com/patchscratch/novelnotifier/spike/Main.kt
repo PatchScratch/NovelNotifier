@@ -127,6 +127,7 @@ fun SpikeUi(spike: Spike, onExit: () -> Unit) {
                 ExperimentButton("Off-screen input", busy, spike) { it.offscreenInput() }
                 ExperimentButton("Navigator host", busy, spike) { it.navigatorHost() }
                 ExperimentButton("Memory, six tabs", busy, spike) { it.memory() }
+                ExperimentButton("Echo page in this view", busy, spike) { it.echoInView() }
                 ExperimentButton("Load Novel Updates once", busy || spike.cloudflareLoads > 0, spike) { it.cloudflareOnce() }
 
                 Spacer(Modifier.height(8.dp))

@@ -39,7 +39,7 @@ them again into `run/results.txt`.
 | Page's `devicePixelRatio` here | **1.5** | 1 | 1 |
 | Fits its 979 × 592 surface | **No**: drawn 1.5×, a third cut off | Yes | Yes |
 | Compose drawn over it | Hidden behind | Hidden behind | **Shown on top** |
-| Input | **None under Compose.** Drawn, but a click does nothing | Java events on the component, which Compose forwards: click, key and wheel reached the page | DevTools `Input.dispatch…`: click, key and wheel reached the page |
+| Input | **None under Compose.** Drawn, but a click does nothing | Java events on the component, which Compose forwards. **Driven with the real mouse and keyboard:** a click focused the page's text field, typed text went in, the wheel scrolled, a second click landed, each at the coordinates aimed at | DevTools `Input.dispatch…`: click, key and wheel reached the page |
 | Loads with nothing on screen | No (10 s, still `about:blank`) | **Yes**: 200 in 179 ms, JavaScript and fetch work, 0 frames painted | Yes |
 
 What that means:
@@ -132,24 +132,30 @@ Chromium's renderer, GPU and utility processes are. `smem` is not installed.
 Each extra tab on a small page is a renderer of 11 to 22 MB. The GPU process was anywhere from
 23 to 382 MB between runs. Closing tabs does not hand memory back at once.
 
-## 5. Novel Updates: two loads, no retry either time
+## 5. Novel Updates: three loads, no retry
 
-- One copy of the spike at a time: they share one browser profile, and a second copy of
-  Chromium on the same profile will not start (`INITIALIZATION_FAILED`) while the first is open.
 - First, automated, with that tab hidden behind another: **403**, "Just a moment…", and
   "Performing security verification" for the whole two minutes. Not a fair test, because a
   challenge page can wait while its browser is hidden.
-- Then, with the browser on screen and its own user agent (`Chrome/152.0.0.0`, Linux): **403**,
-  and the page shows Cloudflare's **interactive** check, a "Verify you are human" checkbox. The
-  spike's own probe reported no widget, because the checkbox sits in a cross-origin frame the
-  page's document cannot see; the screenshot (`run/novelupdates.png`) shows it.
+- Then, automated, windowed and on screen with the browser's own user agent
+  (`Chrome/152.0.0.0`, Linux): **403**, and the page showed Cloudflare's **interactive** check,
+  a "Verify you are human" checkbox, for the whole two minutes. The spike's own probe reported no
+  widget, because the checkbox sits in a cross-origin frame the page's document cannot see; the
+  screenshot showed it.
+- Then, by Wayne's hand, in the off-screen view: **403** first, and the **whole of Novel
+  Updates ten seconds later**: the latest-updates table, the sidebar, its ads. The browser
+  profile shows the clearance cookie and the page's own cookies created in the same second as
+  the first response. Whether Cloudflare cleared by itself or he ticked the box in those
+  seconds, only he can say; both fit the times.
 
-It was not clicked. A bot check is for a person, and the plan asked for a manual one. On the
-phone, the WebView is let through by itself.
+What is established: **the embedded browser can get Novel Updates, in the off-screen view.**
+What is not: whether a tick is needed every time or only sometimes. The two attempts that
+never cleared were the hidden tab and the windowed view. The lesson either way is the same as
+on the phone, where the WebView is let through by itself: show the page in the off-screen
+view, keep the browser profile so the clearance lasts, and leave a checkbox to the person.
 
-What the check left behind: a `cf_clearance` cookie in the spike's profile, so a later load may
-be let through. **The manual check is still to do:** run the spike, press "Load Novel Updates
-once", and tick the box.
+It was never clicked by the spike: a bot check is for a person, and the plan asked for a
+manual one.
 
 Also from that page's console: it could not play Novel Updates' `video/mp4`, most likely
 because this Chromium build has no H.264. Not needed for reading, worth knowing.
@@ -159,19 +165,19 @@ because this Chromium build has no H.264. Not needed for reading, worth knowing.
 1. **Which rendering for the desktop app.** Off-screen painted by Compose, which lets Compose
    draw menus and bars over the page and costs a frame copy and an off-screen host window; or
    JCEF's own component, the simplest, with nothing over the browser.
-2. **Novel Updates on the desktop.** If the manual tick passes and the clearance cookie lasts
-   in a kept profile, the embedded browser can serve Novel Updates, stopping at a challenge as
-   the Android app does. If not, the desktop takes Novel Updates from the phone over the LAN
-   API, as the companion does today.
+2. **Novel Updates on the desktop.** It works in the embedded browser, in the off-screen
+   view, as long as the browser profile is kept. That makes the desktop independent of the
+   phone for it. The alternative stays: take it from the phone over the LAN API, as the
+   companion does today.
 3. **How the natives arrive.** Downloaded on first use, 360 MB unpacked per install and nothing
    in the installer; or bundled, about 100 MB packed per platform in the installer.
 
 ## What this spike did not test
 
 - Frame rate and scroll smoothness of the Compose-painted mode: a static page gave 7 frames.
-- Real mouse and keyboard: none was driven by the spike, no pointer being moved on this
-  desktop. Windowed was found by hand to take none. Off-screen takes Java events, which is
-  what Compose forwards; the hand check of it came with the Novel Updates attempt.
+- Real mouse and keyboard into windowed mode: none beyond Wayne's finding that it takes no
+  input at all, and the reason is read off the window tree. Off-screen was driven with the
+  real pointer and keyboard once Wayne handed the desktop over.
 - Keyboard focus moving between Compose and the embedded component.
 - Pointer events of Compose reaching the browser in the painted mode: the injection was tested
   from code, the wiring from Compose gestures was not built.

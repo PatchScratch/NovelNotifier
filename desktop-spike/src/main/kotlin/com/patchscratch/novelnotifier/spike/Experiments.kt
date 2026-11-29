@@ -234,6 +234,15 @@ class Spike(val options: Options) {
         return "$name${if (native) ", holds a native Canvas" else ", lightweight"}"
     }
 
+    /** Puts the local echo page into the view on screen, to try the mouse and keyboard on it. */
+    suspend fun echoInView() {
+        val tab = tab(mode.value)
+        val outcome = tab.load(echo.on127 + "/page")
+        delay(1500)
+        result("the echo page is in the ${mode.value.name.lowercase()} view: $outcome")
+        result("  ${where(tab.uiComponent)}")
+    }
+
     suspend fun waitUntil(ms: Long = 8_000, check: () -> Boolean): Boolean {
         val end = System.nanoTime() + ms * 1_000_000
         while (System.nanoTime() < end) {

@@ -48,7 +48,13 @@ class Log {
 
     fun add(text: String) {
         val stamp = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
-        lines.value = (lines.value + "$stamp  $text").takeLast(800)
+        val line = "$stamp  $text"
+        lines.value = (lines.value + line).takeLast(800)
+        // Kept on disk too: what happened in a run by hand should outlive its window.
+        runCatching {
+            File("run").mkdirs()
+            File("run/spike.log").appendText(line + "\n")
+        }
     }
 }
 
