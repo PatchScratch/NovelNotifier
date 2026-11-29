@@ -9,36 +9,34 @@
 
 package org.readium.r2.shared.extensions
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.Size
+import java.awt.Dimension
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class BitmapTest {
 
-    private val bitmap: Bitmap
+    private val bitmap: BufferedImage
 
     init {
         val url = BitmapTest::class.java.getResource("image.jpg")
         assertNotNull(url)
         val bytes = url.readBytes()
-        bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        bitmap = ImageIO.read(ByteArrayInputStream(bytes))
     }
 
     @Test
     fun `scaleToFit returns the same Bitmap when its size is ok`() {
-        assertTrue(bitmap.scaleToFit(bitmap.size).sameAs(bitmap))
+        assertTrue(bitmap.scaleToFit(bitmap.size) === bitmap)
     }
 
     @Test
     fun `scaled bitmap has correct size`() {
-        val scaled = bitmap.scaleToFit(Size(300, 400))
+        val scaled = bitmap.scaleToFit(Dimension(300, 400))
         assertEquals(400, scaled.height)
         assertEquals(299, scaled.width)
     }

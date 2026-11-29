@@ -7,11 +7,8 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.InternalReadiumApi
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class JSONTest {
 
     @Test fun `unpack an empty JSONObject`() {
@@ -97,7 +94,6 @@ class JSONTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class JSONAndroidTest {
 
     // This test requires `RunWith(AndroidJUnit4::class)`, because the behavior is not buggy on the

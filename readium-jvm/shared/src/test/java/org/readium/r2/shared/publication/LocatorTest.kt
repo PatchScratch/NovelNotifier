@@ -13,14 +13,11 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.DelicateReadiumApi
 import org.readium.r2.shared.assertJSONEquals
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.mediatype.MediaType
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class LocatorTest {
 
     @Test fun `parse {Locator} minimal JSON`() {
@@ -486,7 +483,6 @@ class LocatorTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class LocatorCollectionTest {
 
     @Test fun `parse {LocatorCollection} minimal JSON`() {

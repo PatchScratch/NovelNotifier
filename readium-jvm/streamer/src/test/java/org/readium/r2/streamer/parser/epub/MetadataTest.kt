@@ -16,7 +16,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.entry
 import org.junit.Assert.assertNotNull
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.extensions.toInstant
 import org.readium.r2.shared.publication.Accessibility
@@ -32,9 +31,7 @@ import org.readium.r2.shared.publication.Tdm
 import org.readium.r2.shared.publication.firstWithRel
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.mediatype.MediaType
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class ContributorParsingTest {
     private val epub2Metadata = parsePackageDocument("package/contributors-epub2.opf").metadata
     private val epub3Metadata = parsePackageDocument("package/contributors-epub3.opf").metadata
@@ -188,7 +185,6 @@ class ContributorParsingTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class TitleTest {
     private val epub2Metadata = parsePackageDocument("package/titles-epub2.opf").metadata
     private val epub3Metadata = parsePackageDocument("package/titles-epub3.opf").metadata
@@ -245,7 +241,6 @@ class TitleTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class SubjectTest {
     private val complexMetadata = parsePackageDocument("package/subjects-complex.opf").metadata // epub3 only
 
@@ -298,7 +293,6 @@ class SubjectTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class DateTest {
     private val epub2Metadata = parsePackageDocument("package/dates-epub2.opf").metadata
     private val epub3Metadata = parsePackageDocument("package/dates-epub3.opf").metadata
@@ -318,7 +312,6 @@ class DateTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class MetadataMiscTest {
     @Test
     fun `conformsTo contains the EPUB profile`() {
@@ -392,7 +385,6 @@ class MetadataMiscTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class CollectionTest {
     private val epub2Metadata = parsePackageDocument("package/collections-epub2.opf").metadata
     private val epub3Metadata = parsePackageDocument("package/collections-epub3.opf").metadata
@@ -436,7 +428,6 @@ class CollectionTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class AccessibilityTest {
     private val epub2Metadata = parsePackageDocument("package/accessibility-epub2.opf").metadata
     private val epub3Metadata = parsePackageDocument("package/accessibility-epub3.opf").metadata
@@ -554,7 +545,6 @@ class AccessibilityTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class TdmTest {
     private val epub2Metadata = parsePackageDocument("package/tdm-epub2.opf").metadata
     private val epub3Metadata = parsePackageDocument("package/tdm-epub3.opf").metadata

@@ -10,11 +10,8 @@ import kotlin.test.assertEquals
 import org.json.JSONObject
 import org.junit.Assert
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.assertJSONEquals
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class AccessibilityTest {
 
     @Test

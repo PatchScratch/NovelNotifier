@@ -12,7 +12,6 @@ package org.readium.r2.shared.publication
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.publication.Publication.Profile
 import org.readium.r2.shared.publication.services.DefaultLocatorService
 import org.readium.r2.shared.publication.services.PositionsService
@@ -21,9 +20,7 @@ import org.readium.r2.shared.publication.services.positionsByReadingOrder
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.data.EmptyContainer
 import org.readium.r2.shared.util.mediatype.MediaType
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class PublicationTest {
 
     private fun createPublication(
@@ -399,7 +396,6 @@ class PublicationTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class ServicesBuilderTest {
 
     open class FooService : Publication.Service

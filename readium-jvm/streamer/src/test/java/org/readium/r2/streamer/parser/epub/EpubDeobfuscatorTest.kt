@@ -14,16 +14,13 @@ import kotlin.test.*
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.publication.encryption.Encryption
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.checkSuccess
 import org.readium.r2.shared.util.file.DirectoryContainer
 import org.readium.r2.shared.util.resource.Resource
 import org.readium.r2.streamer.readBlocking
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class EpubDeobfuscatorTest {
 
     private val identifier = "urn:uuid:36d5078e-ff7d-468e-a5f3-f47c14b91f2f"

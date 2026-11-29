@@ -21,16 +21,30 @@ import org.readium.r2.shared.util.resource.Resource
 
 /**
  * Asserts that two [JSONObject] are equal.
+ *
+ * Numbers are compared by value and not by class: Android's JSON library parses a decimal as a
+ * [Double], and the reference implementation used on the JVM as a [BigDecimal].
  */
 fun assertJSONEquals(expected: JSONObject, actual: JSONObject) {
-    assertEquals(expected.toMapTest(), actual.toMapTest())
+    assertEquals(expected.toMapTest().withNumbersByValue(), actual.toMapTest().withNumbersByValue())
 }
 
 /**
- * Asserts that two [JSONArray] are equal.
+ * Asserts that two [JSONArray] are equal, numbers by value as in [assertJSONEquals].
  */
 fun assertJSONEquals(expected: JSONArray, actual: JSONArray) {
-    assertEquals(expected.toListTest(), actual.toListTest())
+    assertEquals(expected.toListTest().withNumbersByValue(), actual.toListTest().withNumbersByValue())
+}
+
+/** Replaces every non-integer number by its [Double] value, all the way down. */
+private fun Any?.withNumbersByValue(): Any? = when (this) {
+    is Map<*, *> -> entries.associate { it.key to it.value.withNumbersByValue() }
+    is List<*> -> map { it.withNumbersByValue() }
+    is Number -> when (this) {
+        is Int, is Long, is Short, is Byte, is java.math.BigInteger -> this
+        else -> toDouble()
+    }
+    else -> this
 }
 
 class Fixtures(val path: String? = null) {

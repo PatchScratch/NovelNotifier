@@ -11,10 +11,7 @@ package org.readium.r2.shared.util
 
 import kotlin.test.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class URITemplateTest {
 
     @Test

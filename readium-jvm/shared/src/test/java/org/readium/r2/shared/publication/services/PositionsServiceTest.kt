@@ -13,16 +13,13 @@ import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.publication.Href
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.mediatype.MediaType
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class PositionsServiceTest {
 
     @Test
@@ -39,7 +36,6 @@ class PositionsServiceTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class PerResourcePositionsServiceTest {
 
     @Test

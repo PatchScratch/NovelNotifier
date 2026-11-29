@@ -14,7 +14,6 @@ package org.readium.r2.streamer.parser.epub
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.entry
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.publication.Href
 import org.readium.r2.shared.publication.Link
@@ -27,7 +26,6 @@ import org.readium.r2.shared.publication.page
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.xml.XmlParser
-import org.robolectric.RobolectricTestRunner
 
 fun parsePackageDocument(path: String): Manifest {
     val pub = PackageDocument::class.java.getResourceAsStream(path)
@@ -41,7 +39,6 @@ fun parsePackageDocument(path: String): Manifest {
 
 const val PARSE_PUB_TIMEOUT = 1000L // milliseconds
 
-@RunWith(RobolectricTestRunner::class)
 class ReadingProgressionTest {
     @Test
     fun `No page progression direction is mapped to default`() {
@@ -70,7 +67,6 @@ class ReadingProgressionTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class LinkPropertyTest {
     private val propertiesPub = parsePackageDocument("package/links-properties.opf")
 
@@ -111,7 +107,6 @@ class LinkPropertyTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class LinkTest {
     private val resourcesPub = parsePackageDocument("package/links.opf")
 
@@ -174,7 +169,6 @@ class LinkTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class LinkMiscTest {
     fun `Fallbacks are mapped to alternates`() {
         assertThat(parsePackageDocument("package/fallbacks.opf")).isEqualTo(
@@ -203,7 +197,6 @@ class LinkMiscTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class GuideTest {
     private val guidePub = parsePackageDocument("package/guide-epub2.opf")
 

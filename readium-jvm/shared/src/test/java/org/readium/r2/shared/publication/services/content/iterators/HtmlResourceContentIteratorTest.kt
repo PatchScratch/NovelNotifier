@@ -6,7 +6,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Href
 import org.readium.r2.shared.publication.Link
@@ -21,10 +20,8 @@ import org.readium.r2.shared.util.Language
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.resource.StringResource
-import org.robolectric.RobolectricTestRunner
 
 @OptIn(ExperimentalReadiumApi::class)
-@RunWith(RobolectricTestRunner::class)
 class HtmlResourceContentIteratorTest {
 
     private val locator = Locator(href = Url("/dir/res.xhtml")!!, mediaType = MediaType.XHTML)

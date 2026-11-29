@@ -16,7 +16,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.firstWithRel
 import org.readium.r2.shared.util.FileExtension
@@ -33,17 +32,12 @@ import org.readium.r2.shared.util.http.DefaultHttpClient
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.zip.ZipArchiveOpener
 import org.readium.r2.streamer.parseBlocking
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 
-@RunWith(RobolectricTestRunner::class)
 class ImageParserTest {
 
     private val archiveOpener = ZipArchiveOpener()
 
-    private val contentResolver = RuntimeEnvironment.getApplication().contentResolver
-
-    private val assetSniffer = AssetRetriever(contentResolver, DefaultHttpClient())
+    private val assetSniffer = AssetRetriever(DefaultHttpClient())
 
     private val parser = ImageParser(assetSniffer)
 

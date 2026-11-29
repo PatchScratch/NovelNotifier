@@ -11,12 +11,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.ExperimentalReadiumApi
-import org.robolectric.RobolectricTestRunner
 
 @OptIn(ExperimentalReadiumApi::class)
-@RunWith(RobolectricTestRunner::class)
 class NaiveTextTokenizerTest {
 
     @Test

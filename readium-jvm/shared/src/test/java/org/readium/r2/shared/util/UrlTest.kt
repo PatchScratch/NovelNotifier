@@ -2,7 +2,6 @@
 
 package org.readium.r2.shared.util
 
-import android.net.Uri
 import java.io.File
 import java.net.URI
 import java.net.URL
@@ -11,14 +10,11 @@ import kotlin.test.assertNotNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.DelicateReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.util.Url.Query
 import org.readium.r2.shared.util.Url.QueryParameter
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class UrlTest {
 
     @Test
@@ -39,9 +35,9 @@ class UrlTest {
 
     @Test
     fun createFromRelativePath() {
-        assertEquals(RelativeUrl(Uri.parse("/foo/bar")), Url("/foo/bar"))
-        assertEquals(RelativeUrl(Uri.parse("foo/bar")), Url("foo/bar"))
-        assertEquals(RelativeUrl(Uri.parse("../bar")), Url("../bar"))
+        assertEquals(RelativeUrl("/foo/bar"), Url("/foo/bar"))
+        assertEquals(RelativeUrl("foo/bar"), Url("foo/bar"))
+        assertEquals(RelativeUrl("../bar"), Url("../bar"))
 
         // Special characters valid in a path.
         assertEquals("$&+,/=@", RelativeUrl("$&+,/=@")?.path)
@@ -143,21 +139,21 @@ class UrlTest {
 
     @Test
     fun createFromFragmentOnly() {
-        assertEquals(RelativeUrl(Uri.parse("#fragment")), Url("#fragment"))
+        assertEquals(RelativeUrl("#fragment"), Url("#fragment"))
     }
 
     @Test
     fun createFromQueryOnly() {
-        assertEquals(RelativeUrl(Uri.parse("?query=param")), Url("?query=param"))
+        assertEquals(RelativeUrl("?query=param"), Url("?query=param"))
     }
 
     @Test
     fun createFromAbsoluteUrl() {
         assertEquals(
-            AbsoluteUrl(Uri.parse("http://example.com/foo")),
+            AbsoluteUrl("http://example.com/foo"),
             Url("http://example.com/foo")
         )
-        assertEquals(AbsoluteUrl(Uri.parse("file:///foo/bar")), Url("file:///foo/bar"))
+        assertEquals(AbsoluteUrl("file:///foo/bar"), Url("file:///foo/bar"))
     }
 
     @Test
@@ -378,7 +374,7 @@ class UrlTest {
 
     @Test
     fun fromFile() {
-        assertEquals(AbsoluteUrl(Uri.parse("file:///tmp/test.txt")), File("/tmp/test.txt").toUrl(isDirectory = false))
+        assertEquals(AbsoluteUrl("file:///tmp/test.txt"), File("/tmp/test.txt").toUrl(isDirectory = false))
     }
 
     @Test
@@ -391,23 +387,23 @@ class UrlTest {
 
     @Test
     fun fromDirectory() {
-        assertEquals(AbsoluteUrl(Uri.parse("file:///tmp/")), File("/tmp").toUrl(isDirectory = true))
+        assertEquals(AbsoluteUrl("file:///tmp/"), File("/tmp").toUrl(isDirectory = true))
     }
 
     @Test
     fun fromURI() {
-        assertEquals(RelativeUrl(Uri.parse("foo/bar")), URI("foo/bar").toUrl())
-        assertEquals(RelativeUrl(Uri.parse("/foo/bar")), URI("/foo/bar").toUrl())
+        assertEquals(RelativeUrl("foo/bar"), URI("foo/bar").toUrl())
+        assertEquals(RelativeUrl("/foo/bar"), URI("/foo/bar").toUrl())
         assertEquals(
-            AbsoluteUrl(Uri.parse("http://example.com/foo/bar")),
+            AbsoluteUrl("http://example.com/foo/bar"),
             URI("http://example.com/foo/bar").toUrl()
         )
         assertEquals(
-            AbsoluteUrl(Uri.parse("file:///tmp/test.txt")),
+            AbsoluteUrl("file:///tmp/test.txt"),
             URI("file:///tmp/test.txt").toUrl()
         )
         assertEquals(
-            AbsoluteUrl(Uri.parse("file:///tmp/test.txt")),
+            AbsoluteUrl("file:///tmp/test.txt"),
             URI("file:/tmp/test.txt").toUrl()
         )
     }
@@ -415,15 +411,15 @@ class UrlTest {
     @Test
     fun fromURL() {
         assertEquals(
-            AbsoluteUrl(Uri.parse("http://example.com/foo/bar")),
+            AbsoluteUrl("http://example.com/foo/bar"),
             URL("http://example.com/foo/bar").toUrl()
         )
         assertEquals(
-            AbsoluteUrl(Uri.parse("file:///tmp/test.txt")),
+            AbsoluteUrl("file:///tmp/test.txt"),
             URL("file:///tmp/test.txt").toUrl()
         )
         assertEquals(
-            AbsoluteUrl(Uri.parse("file:///tmp/test.txt")),
+            AbsoluteUrl("file:///tmp/test.txt"),
             URL("file:/tmp/test.txt").toUrl()
         )
     }

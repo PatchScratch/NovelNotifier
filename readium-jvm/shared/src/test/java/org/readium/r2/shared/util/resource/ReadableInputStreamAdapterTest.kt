@@ -5,12 +5,9 @@ import java.io.File
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.util.data.asInputStream
 import org.readium.r2.shared.util.file.FileResource
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class ReadableInputStreamAdapterTest {
 
     private val file = File(

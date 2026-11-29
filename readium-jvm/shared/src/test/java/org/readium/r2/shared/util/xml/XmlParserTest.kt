@@ -15,9 +15,7 @@ import java.io.ByteArrayInputStream
 import javax.xml.XMLConstants
 import kotlin.test.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.InternalReadiumApi
-import org.robolectric.RobolectricTestRunner
 import org.xmlpull.v1.XmlPullParserException
 
 val metadatav3 = """
@@ -47,7 +45,6 @@ private fun parseXmlString(string: String, namespaceAware: Boolean = true): Elem
     return parser.parse(stream)
 }
 
-@RunWith(RobolectricTestRunner::class)
 class XmlParserTest {
     @Test
     fun testNotNamespaceAwareV3() {
@@ -226,7 +223,6 @@ class XmlParserTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 class ElementNodeTest {
     @Test
     fun testCollectText() {

@@ -30,14 +30,14 @@ import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.use
 import org.readium.r2.shared.util.zip.FileZipArchiveProvider
 import org.readium.r2.shared.util.zip.StreamingZipArchiveProvider
-import org.robolectric.ParameterizedRobolectricTestRunner
+import org.junit.runners.Parameterized
 
-@RunWith(ParameterizedRobolectricTestRunner::class)
+@RunWith(Parameterized::class)
 class ZipContainerTest(val sut: suspend () -> Container<Resource>) {
 
     companion object {
 
-        @ParameterizedRobolectricTestRunner.Parameters
+        @Parameterized.Parameters
         @JvmStatic
         fun archives(): List<suspend () -> Container<Resource>> {
             val epubZip = ZipContainerTest::class.java.getResource("epub.epub")

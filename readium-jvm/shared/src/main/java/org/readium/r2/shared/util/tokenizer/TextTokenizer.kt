@@ -45,6 +45,8 @@ public class DefaultTextContentTokenizer private constructor(
 @ExperimentalReadiumApi
 public class IcuTextTokenizer(language: Language?, unit: TextUnit) : TextTokenizer {
 
+    private val unit = unit
+
     private val iterator: BreakIterator
 
     init {
@@ -59,18 +61,41 @@ public class IcuTextTokenizer(language: Language?, unit: TextUnit) : TextTokeniz
     }
 
     override fun tokenize(data: String): List<IntRange> {
-        iterator.setText(data)
+        if (unit != TextUnit.Sentence) {
+            return tokenizePart(data, offset = 0)
+        }
+
+        // ICU, and with it Android, ends a sentence at a line break. The JDK's iterator does
+        // not, so each line is tokenized on its own. The line terminator stays with the
+        // sentence before it, and [sanitizeRange] trims it off.
+        return buildList {
+            var offset = 0
+            for (line in LINES.findAll(data)) {
+                addAll(tokenizePart(line.value, offset))
+                offset += line.value.length
+            }
+        }
+    }
+
+    /** Tokenizes [text], which begins at [offset] of the whole content. */
+    private fun tokenizePart(text: String, offset: Int): List<IntRange> {
+        iterator.setText(text)
         var start: Int = iterator.first()
         var end: Int = iterator.next()
         return buildList {
             while (end != BreakIterator.DONE) {
-                data.sanitizeRange(start, end)
-                    ?.let { add(it) }
+                text.sanitizeRange(start, end)
+                    ?.let { add(offset + it.first until (offset + it.last + 1)) }
 
                 start = end
                 end = iterator.next()
             }
         }
+    }
+
+    private companion object {
+        /** The lines of a text, each with its terminator, if it has one. */
+        val LINES = Regex("""[^\n]*\n|[^\n]+""")
     }
 }
 

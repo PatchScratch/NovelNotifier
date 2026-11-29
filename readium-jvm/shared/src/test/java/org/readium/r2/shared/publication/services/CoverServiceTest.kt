@@ -9,28 +9,26 @@
 
 package org.readium.r2.shared.publication.services
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.Size
+import java.awt.Dimension
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.readium.r2.shared.publication.*
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.file.FileResource
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.resource.SingleResourceContainer
 import org.readium.r2.shared.util.toAbsoluteUrl
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class CoverServiceTest {
 
     private val coverBytes: ByteArray
-    private val coverBitmap: Bitmap
+    private val coverBitmap: BufferedImage
     private val coverPath: AbsoluteUrl
     private val coverLink: Link
     private val publication: Publication
@@ -39,7 +37,7 @@ class CoverServiceTest {
         val cover = CoverServiceTest::class.java.getResource("cover.jpg")
         assertNotNull(cover)
         coverBytes = cover.readBytes()
-        coverBitmap = BitmapFactory.decodeByteArray(coverBytes, 0, coverBytes.size)
+        coverBitmap = ImageIO.read(ByteArrayInputStream(coverBytes))
         coverPath = cover.toAbsoluteUrl()!!
         coverLink = Link(
             href = Href(coverPath),
@@ -68,7 +66,7 @@ class CoverServiceTest {
     fun `helper for ServicesBuilder works fine`() {
         val factory = { _: Publication.Service.Context ->
             object : CoverService {
-                override suspend fun cover(): Bitmap? = null
+                override suspend fun cover(): BufferedImage? = null
             }
         }
         assertEquals(
@@ -84,9 +82,17 @@ class CoverServiceTest {
 
     @Test
     fun `coverFitting helper for Publication works fine`() {
-        val scaled = runBlocking { publication.coverFitting(Size(300, 400)) }
+        val scaled = runBlocking { publication.coverFitting(Dimension(300, 400)) }
         assertNotNull(scaled)
         assertEquals(400, scaled.height)
         assertEquals(299, scaled.width)
     }
 }
+
+/**
+ * `BufferedImage` has no `sameAs`, so this compares the size and the pixels.
+ */
+private fun BufferedImage.sameAs(other: BufferedImage?): Boolean =
+    other != null && width == other.width && height == other.height &&
+        getRGB(0, 0, width, height, null, 0, width)
+            .contentEquals(other.getRGB(0, 0, width, height, null, 0, width))
