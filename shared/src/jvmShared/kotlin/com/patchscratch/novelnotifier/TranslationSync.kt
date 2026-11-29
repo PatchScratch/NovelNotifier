@@ -19,8 +19,11 @@ import org.json.JSONObject
  *  - equal clocks resolve the same way on both devices (by text), so they
  *    converge instead of trading states forever.
  *
- * Lock files are whole files: the newer wins, and the loser is handed back
- * so the caller can keep it beside the winner.
+ * Lock files: the prompt is a whole file — the newer wins, and the loser is
+ * handed back so the caller can keep it beside the winner. The glossary, and
+ * the voices when both are lists, merge line by line instead (Wayne,
+ * 2026-11-29): they are append-style files, so each side's lines are all
+ * kept and nothing is a loser.
  */
 object TranslationSync {
 
@@ -115,15 +118,80 @@ object TranslationSync {
         return if (merged == local.copy(meta = local.meta.padded(n))) local else merged
     }
 
-    /** Winner first; the loser when the two differ, for a conflict copy. An empty file is no loser. */
-    fun mergeLock(local: LockFile?, incoming: LockFile): Pair<LockFile, LockFile?> {
+    /** How two versions of one lock file are reconciled. */
+    enum class LockRule {
+        /** A prose file: the newer version wins whole, the older is the loser. */
+        WHOLE,
+        /** A list of lines: every line of both files is kept. */
+        LINES,
+        /** Lines when both files are lists, otherwise whole. */
+        LINES_IF_LIST
+    }
+
+    /** The rule for a lock file, by the name it is stored and synced under. */
+    fun lockRule(name: String): LockRule = when (name) {
+        TranslationKeys.LOCK_GLOSSARY -> LockRule.LINES
+        TranslationKeys.LOCK_VOICES -> LockRule.LINES_IF_LIST
+        else -> LockRule.WHOLE
+    }
+
+    /**
+     * Winner first; the loser when the two differ, for a conflict copy. An
+     * empty file is no loser.
+     *
+     * Under a line rule there is never a loser: ours stay as they stand and
+     * the other side's that we lack join them at the end. [local] itself
+     * comes back when the other side brought nothing new.
+     */
+    fun mergeLock(local: LockFile?, incoming: LockFile, rule: LockRule = LockRule.WHOLE): Pair<LockFile, LockFile?> {
         if (local == null) return incoming to null
         if (local.content == incoming.content) return local to null
+        if (rule.joinsLines(local.content, incoming.content)) return (joinLines(local, incoming) ?: local) to null
         return if (incoming.updatedAt > local.updatedAt) {
             incoming to local.takeIf { it.content.isNotBlank() }
         } else {
             local to incoming.takeIf { it.content.isNotBlank() }
         }
+    }
+
+    /**
+     * Whether a merge result may go to the journal under the SENDER's name.
+     * Only when the result is exactly what was sent: when our side kept
+     * something the sender lacks — a correction, a line of its own — the
+     * sender has to learn of it, so the entry is ours and its next pull
+     * carries it back. Without this a line merge would be one-way, and a
+     * correction kept here would stay here.
+     *
+     * A chapter is "as sent" when its paragraphs are: what the merge kept
+     * of our record beneath them (a dated lift, a loser) rides along
+     * unremarked, as it did before.
+     */
+    fun echoes(incoming: Chapter, merged: Chapter): Boolean = incoming.paragraphs == merged.paragraphs
+
+    fun echoes(incoming: LockFile, merged: LockFile): Boolean = incoming.content == merged.content
+
+    private fun LockRule.joinsLines(local: String, incoming: String): Boolean = when (this) {
+        LockRule.WHOLE -> false
+        LockRule.LINES -> true
+        LockRule.LINES_IF_LIST -> isList(local) && isList(incoming)
+    }
+
+    /** No blank line inside: one entry per line. Blank is a list of nothing. */
+    private fun isList(text: String): Boolean = text.isBlank() || text.lines().none { it.isBlank() }
+
+    /**
+     * Both files' lines — ours in their order, then the other side's that we
+     * lack — or null when it brought nothing new. A line deleted here can
+     * come back from the other side's copy: a line merge cannot carry a
+     * deletion across.
+     */
+    private fun joinLines(local: LockFile, incoming: LockFile): LockFile? {
+        val have = local.content.lines().map { it.trim() }.filter { it.isNotEmpty() }.toHashSet()
+        val fresh = incoming.content.lines().map { it.trim() }.filter { it.isNotEmpty() && have.add(it) }
+        if (fresh.isEmpty()) return null
+        val text = if (local.content.isBlank()) fresh.joinToString("\n")
+        else local.content + "\n" + fresh.joinToString("\n")
+        return LockFile(text, maxOf(local.updatedAt, incoming.updatedAt))
     }
 
     /**

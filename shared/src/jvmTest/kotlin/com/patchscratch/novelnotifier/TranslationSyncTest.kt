@@ -2,8 +2,10 @@ package com.patchscratch.novelnotifier
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -215,7 +217,7 @@ class TranslationSyncTest {
 
     // --- lock files -----------------------------------------------------------
 
-    private fun lock(content: String, at: Long) = TranslationSync.LockFile(content, at)
+    private fun lock(content: String, at: Long = 0L) = TranslationSync.LockFile(content, at)
 
     @Test
     fun theNewerLockFileWinsAndTheOlderIsHandedBack() {
@@ -251,5 +253,92 @@ class TranslationSyncTest {
         val (kept, theirBlank) = TranslationSync.mergeLock(lock("mine", 30L), lock("", 20L))
         assertEquals("mine", kept.content)
         assertNull(theirBlank)
+    }
+
+    // --- lock files that merge line by line (Wayne, 2026-11-29) ---------------
+
+    private val glossary = TranslationSync.LockRule.LINES
+    private val voices = TranslationSync.LockRule.LINES_IF_LIST
+    private val prompt = TranslationSync.LockRule.WHOLE
+
+    @Test
+    fun theGlossaryKeepsEveryLineOfBothSidesOursFirst() {
+        val (winner, loser) = TranslationSync.mergeLock(lock("a\nb", 10L), lock("a\nc", 30L), glossary)
+        assertEquals("a\nb\nc", winner.content)
+        assertNull(loser)
+        assertEquals(30L, winner.updatedAt)
+        // The older side's lines count for just as much.
+        val (older, none) = TranslationSync.mergeLock(lock("a\nb", 30L), lock("a\nc", 10L), glossary)
+        assertEquals("a\nb\nc", older.content)
+        assertNull(none)
+    }
+
+    @Test
+    fun aLineMergeThatBringsNothingNewLeavesTheFileAlone() {
+        // A re-ordering on the other side does not cross either.
+        val mine = lock("a\nb", 10L)
+        val (winner, loser) = TranslationSync.mergeLock(mine, lock("b\na", 99L), glossary)
+        assertSame(mine, winner)
+        assertNull(loser)
+    }
+
+    @Test
+    fun linesAreToldApartTrimmedAndNeverDuplicated() {
+        val (winner, _) = TranslationSync.mergeLock(
+            lock("リナ => Lina\n  ガウリイ => Gourry", 1L),
+            lock("リナ => Lina\nガウリイ => Gourry\nアメリア => Amelia\nアメリア => Amelia"), glossary
+        )
+        assertEquals("リナ => Lina\n  ガウリイ => Gourry\nアメリア => Amelia", winner.content)
+    }
+
+    @Test
+    fun aLineDeletedHereCanComeBackFromTheOtherSide() {
+        // The caveat that came with the rule: a line merge carries no deletion.
+        val (winner, _) = TranslationSync.mergeLock(lock("a\nc", 30L), lock("a\nb\nc", 10L), glossary)
+        assertEquals("a\nc\nb", winner.content)
+    }
+
+    @Test
+    fun voicesMergeByLinesOnlyWhenBothSidesAreLists() {
+        val (lists, loser) = TranslationSync.mergeLock(
+            lock("リナ: 明るい\nガウリイ: 低い", 10L), lock("リナ: 明るい\nアメリア: 高い", 20L), voices
+        )
+        assertEquals("リナ: 明るい\nガウリイ: 低い\nアメリア: 高い", lists.content)
+        assertNull(loser)
+
+        // Prose on either side — a blank line between paragraphs — is a whole file: newer wins.
+        val prose = "リナは明るい。\n\nガウリイは低い。"
+        val (theirs, mine) = TranslationSync.mergeLock(lock(prose, 10L), lock("アメリアは高い。", 20L), voices)
+        assertEquals("アメリアは高い。", theirs.content)
+        assertEquals(prose, mine?.content)
+        val (kept, theirProse) = TranslationSync.mergeLock(lock("リナ: 明るい", 30L), lock(prose, 20L), voices)
+        assertEquals("リナ: 明るい", kept.content)
+        assertEquals(prose, theirProse?.content)
+    }
+
+    @Test
+    fun thePromptStaysAWholeFile() {
+        val (winner, loser) = TranslationSync.mergeLock(lock("a\nb", 10L), lock("a\nc", 20L), prompt)
+        assertEquals("a\nc", winner.content)
+        assertEquals("a\nb", loser?.content)
+    }
+
+    @Test
+    fun eachLockFileHasItsRule() {
+        assertEquals(TranslationSync.LockRule.WHOLE, TranslationSync.lockRule("prompt.txt"))
+        assertEquals(TranslationSync.LockRule.LINES, TranslationSync.lockRule("glossary.txt"))
+        assertEquals(TranslationSync.LockRule.LINES_IF_LIST, TranslationSync.lockRule("voices.txt"))
+        assertEquals(TranslationSync.LockRule.WHOLE, TranslationSync.lockRule("notes.txt"))
+    }
+
+    @Test
+    fun onlyAResultExactlyAsSentMayCarryTheSendersName() {
+        assertTrue(TranslationSync.echoes(lock("a", 1L), lock("a", 9L)))
+        assertFalse(TranslationSync.echoes(lock("a\nb"), lock("a\nb\nc")))
+        val theirs = machine("a", "b")
+        assertTrue(TranslationSync.echoes(theirs, machine("a", "b", at = 99L)))
+        assertFalse(TranslationSync.echoes(theirs, edited("a", "MY b", index = 1, at = 5L)))
+        // our record beneath the same text rides along unremarked
+        assertTrue(TranslationSync.echoes(theirs, lifted("a", "b", index = 1, at = 5L)))
     }
 }

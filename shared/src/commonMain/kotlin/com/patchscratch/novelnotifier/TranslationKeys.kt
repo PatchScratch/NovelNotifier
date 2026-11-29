@@ -16,6 +16,11 @@ object TranslationKeys {
     const val LIBRARY_SCHEME = "locallib://"
     private const val LIBRARY_SERIES_PREFIX = "locallib://series/"
 
+    /** The three lock files, by the names they are stored and synced under. */
+    const val LOCK_PROMPT = "prompt.txt"
+    const val LOCK_GLOSSARY = "glossary.txt"
+    const val LOCK_VOICES = "voices.txt"
+
     /** A library series' key: its page, its Translate-all and its editor. */
     fun librarySeries(seriesId: String): String = LIBRARY_SERIES_PREFIX + seriesId
 
