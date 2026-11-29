@@ -57,6 +57,16 @@ import java.util.Collections
  *   POST /api/v1/book/meta            {bookId, title?, author?, description?}
  *   POST /api/v1/book/delete          {bookId, mode: remove|trash}
  *   POST /api/v1/library/rename       {libraryId, name}
+ *   POST /api/v1/sync                 {clientId, cursor, limit?, push:[change…]}   (Batch 4 — additive)
+ *
+ * /api/v1/sync is two-way translation sync (TranslationSyncService): the
+ * caller's changes are applied through the stores' own locked paths and
+ * the reply carries this device's changes since the cursor. Its "changes"
+ * and "push" share one shape:
+ *   {kind:"site",    series, chapter, at, translation:{p:[…], m:{…}}}
+ *   {kind:"library", book:{title, volume, chapters, bytes}, chapter, at, translation}
+ *   {kind:"lock",    scope:"global"|"site"|"library", series, name, at, content}
+ * The sixteen operations above are unchanged; status reports "sync": 1.
  *
  * Shelf assignments are keyed by SERIES id (the v3 migration re-keyed them);
  * shelves live in CategoryStore under "local:<libraryId>".
@@ -198,6 +208,8 @@ class LanApiServer(private val ctx: Context) : NanoHTTPD("0.0.0.0", LanApi.PORT)
         put("device", Build.MODEL ?: "Android")
         put("appVersion", installedVersion(ctx))
         put("apiVersion", LanApi.API_VERSION)
+        // Additive capability flags: a companion checks before it uses them.
+        put("sync", 1)
         put("port", LanApi.PORT)
         put("libraries", JSONArray().apply {
             LocalLibraryStore.libraries(ctx).forEach {
@@ -260,7 +272,8 @@ class LanApiServer(private val ctx: Context) : NanoHTTPD("0.0.0.0", LanApi.PORT)
     // touch the index file shape themselves.
 
     private fun post(op: String, body: JSONObject): Response = synchronized(writeGate) {
-        DebugLog.log("LANAPI", "post $op ${body.toString().take(200)}")
+        // "sync" carries whole chapters; it logs its own summary below.
+        if (op != "sync") DebugLog.log("LANAPI", "post $op ${body.toString().take(200)}")
         when (op) {
             "shelf/create" -> {
                 val lib = body.optString("library")
@@ -381,6 +394,16 @@ class LanApiServer(private val ctx: Context) : NanoHTTPD("0.0.0.0", LanApi.PORT)
                 if (LocalLibraryStore.library(ctx, id) == null) return bad("unknown libraryId")
                 LocalLibraryStore.renameLibrary(ctx, id, name)
                 ok()
+            }
+            // Two-way translation sync (Batch 4). The body carries whole
+            // chapters, so it is not logged like the small operations above.
+            "sync" -> {
+                val caller = body.optString("clientId").trim()
+                if (caller.isBlank()) return bad("clientId required")
+                val reply = TranslationSyncService(ctx).handle(caller, body)
+                DebugLog.log("LANAPI", "sync from $caller: applied=${reply.optJSONObject("applied")} " +
+                    "skipped=${reply.optJSONArray("skipped")?.length() ?: 0} changes=${reply.optJSONArray("changes")?.length() ?: 0}")
+                json(Response.Status.OK, reply)
             }
             else -> bad("unknown operation")
         }

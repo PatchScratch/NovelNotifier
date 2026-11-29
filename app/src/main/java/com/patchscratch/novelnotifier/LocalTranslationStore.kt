@@ -15,10 +15,20 @@ import java.io.File
  */
 object LocalTranslationStore {
 
-    private fun dir(context: Context) = File(context.filesDir, "local_translations").apply { mkdirs() }
+    internal fun dir(context: Context) = File(context.filesDir, "local_translations").apply { mkdirs() }
 
     fun get(context: Context, bookId: String, chapterIndex: Int): List<String>? =
         TranslationSidecar.get(dir(context), bookId, chapterIndex)
+
+    /**
+     * Fold another device's translation of one chapter into this book's
+     * sidecar (sync, Batch 4; the rule is TranslationSync.mergeChapter). False
+     * when nothing changed. [origin] — the peer whose change it is — goes to
+     * the journal under that name.
+     */
+    fun applySynced(
+        context: Context, bookId: String, chapterIndex: Int, incoming: TranslationSync.Chapter, origin: String?
+    ): Boolean = TranslationSidecar.applySynced(dir(context), bookId, chapterIndex, incoming, origin)
 
     /** Which paragraphs of a chapter were corrected by hand. */
     fun meta(context: Context, bookId: String, chapterIndex: Int): TranslationEdits.Meta? =

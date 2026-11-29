@@ -237,6 +237,16 @@ object LocalLibraryStore {
     fun books(context: Context, libraryId: String? = null): List<LocalBook> =
         parseBooks(readIndexOnce(context), libraryId)
 
+    /**
+     * The index's book rows as stored — title, chapters and the stamped byte
+     * size — for callers that must not open an epub (sync's device-
+     * independent book names). One index parse.
+     */
+    fun indexRows(context: Context): List<JSONObject> {
+        val arr = readIndexOnce(context).optJSONArray("books") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+    }
+
     /** Migration/cleanup + ONE index parse — the common read path. */
     private fun readIndexOnce(context: Context): JSONObject {
         if (!migrated) { ensureSeriesMigration(context); migrated = true }
