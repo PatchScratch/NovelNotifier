@@ -1910,7 +1910,7 @@ object LocalLibraryStore {
             val hrefs = spineHrefs(opf, opfPath)
             hrefs.mapIndexedNotNull { i, href ->
                 val doc = zip.getEntry(href)?.let { zip.getInputStream(it).readBytes().toString(Charsets.UTF_8) }
-                val t = doc?.let { Regex("<title[^>]*>([^<]*)</title>").find(it)?.groupValues?.get(1)?.trim() }
+                val t = doc?.let { EpubServing.titleOf(it) }
                 t.takeIf { !it.isNullOrBlank() } ?: "Chapter ${i + 1}"
             }
         }
@@ -2091,7 +2091,7 @@ object LocalLibraryStore {
                 val hrefs = spineHrefs(opf, opfPath)
                 val titles = hrefs.mapIndexedNotNull { i, href ->
                     val doc = zip.getEntry(href)?.let { zip.getInputStream(it).readBytes().toString(Charsets.UTF_8) }
-                    val t = doc?.let { Regex("<title[^>]*>([^<]*)</title>").find(it)?.groupValues?.get(1)?.trim() }
+                    val t = doc?.let { EpubServing.titleOf(it) }
                     t.takeIf { !it.isNullOrBlank() } ?: "Chapter ${i + 1}"
                 }
                 EpubParsed(title, author, description, opfPath, titles, coverBytes)
