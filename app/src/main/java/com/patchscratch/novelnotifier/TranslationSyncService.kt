@@ -99,7 +99,10 @@ class TranslationSyncService(private val ctx: Context) {
         if (name !in LOCK_FILES) { skipped.put(reason(c, "invalid")); return }
         val seriesKey = when (c.optString("scope")) {
             "global" -> ""
-            "site" -> c.optString("series").takeIf { it.isNotBlank() }
+            // A site series this device does not know is skipped like an
+            // unknown book is: a lock file for a series it never had would
+            // only be an orphan folder (Wayne, 2026-11-29).
+            "site" -> c.optString("series").takeIf { it.isNotBlank() && TranslationSyncLog.knowsSite(ctx, it) }
             "library" -> c.optString("series").takeIf { it.isNotBlank() }?.let { name ->
                 LocalLibraryStore.seriesList(ctx).firstOrNull { normalize(it.name) == normalize(name) }
                     ?.let { TranslationKeys.librarySeries(it.id) }

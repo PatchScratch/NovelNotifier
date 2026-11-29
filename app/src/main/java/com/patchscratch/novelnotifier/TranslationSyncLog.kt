@@ -162,6 +162,20 @@ object TranslationSyncLog {
     }
 
     /**
+     * Whether this device knows a site series: it tracks it, has stored a
+     * chapter of it, noted its key, or holds a lock folder for it. Sync
+     * creates nothing for a series the device does not have.
+     */
+    fun knowsSite(context: Context, url: String): Boolean {
+        if (url.isBlank()) return false
+        val hash = SeriesNameIndex.hashOf(url)
+        if (File(XlateStack.dir(context), hash).isDirectory) return true
+        if (hash in SeriesNames.known(context)) return true
+        if (EpubStore.StoredWalk(context).booksOf(url).isNotEmpty()) return true
+        return url in seriesKeys(context)
+    }
+
+    /**
      * Every series key the app can name without a note: the site series it
      * tracks (under the URL the reader opens them by), those with a stored
      * ToC, and every library series and volume.
