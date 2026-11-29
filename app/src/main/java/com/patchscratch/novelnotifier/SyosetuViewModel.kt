@@ -96,10 +96,6 @@ class SyosetuViewModel(app: Application) : AndroidViewModel(app) {
         return final
     }
 
-    private companion object {
-        const val LIST_URL = "https://syosetu.com/favnovelmain/list/"
-    }
-
     /**
      * The site bounced a logged-in request to its login page: the saved
      * session is dead (Kakuyomu's rule — the site decides, never the saved
@@ -150,7 +146,7 @@ class SyosetuViewModel(app: Application) : AndroidViewModel(app) {
         bookmarks = withContext(Dispatchers.IO) { loadSyosetuBookmarks(getApplication()) }
         categories = withContext(Dispatchers.IO) { loadSyosetuCategories(getApplication()) }
         try {
-            val page = fetchSyosetuSessionPage(LIST_URL)
+            val page = fetchSyosetuSessionPage(SYOSETU_BOOKMARK_LIST_URL)
             if (page.loginRequired) {
                 onSessionExpired()
                 return
@@ -212,7 +208,7 @@ class SyosetuViewModel(app: Application) : AndroidViewModel(app) {
             status = "Syncing bookmarks…"
             syncing = true
             try {
-                val page = fetchSyosetuSessionPage(LIST_URL)
+                val page = fetchSyosetuSessionPage(SYOSETU_BOOKMARK_LIST_URL)
                 if (page.loginRequired) {
                     onSessionExpired()
                     return@launch

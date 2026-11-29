@@ -109,6 +109,34 @@ suspend fun syosetuApiQuery(params: Map<String, String>, r18: Boolean = false): 
     }
 
 /**
+ * The bookmark list — the page every logged-in request is judged by: a
+ * member's session gets it, anything else is shown the login form.
+ */
+const val SYOSETU_BOOKMARK_LIST_URL = "https://syosetu.com/favnovelmain/list/"
+
+/** What a page of the sign-in flow is asking for. */
+enum class SyosetuLoginPage { FORM, VERIFICATION, OTHER }
+
+/**
+ * Which page of the sign-in flow [url] is. Pure, so the one page that must
+ * never be mistaken for success is pinned by a test: Syosetu's
+ * verification-code step (2026-11-29) lives at
+ * https://syosetu.com/user2stepauth/input/authtoken/<token>/ — on the
+ * site's own domain and NOT under /login, so "any page off /login means
+ * signed in" closed the login screen while the site was still waiting for
+ * the code (three attempts on the S20+ before anyone could type it).
+ */
+internal fun syosetuLoginPage(url: String): SyosetuLoginPage = when {
+    url.contains("/user2stepauth") -> SyosetuLoginPage.VERIFICATION
+    url.contains("/login") -> SyosetuLoginPage.FORM
+    else -> SyosetuLoginPage.OTHER
+}
+
+/** A sign-in URL for the log: no query, and a verification token shown only as a stub. */
+internal fun syosetuLoginUrlForLog(url: String): String =
+    url.substringBefore('?').replace(Regex("""(/authtoken/)[^/]+"""), "$1…")
+
+/**
  * A logged-in syosetu.com page, with the verdict the sync needs.
  *
  * [loginRequired] is the difference between "this member has no bookmarks"
