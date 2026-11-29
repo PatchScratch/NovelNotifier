@@ -85,6 +85,19 @@ class TranslationSidecarTest {
     }
 
     @Test
+    fun theSidecarsAndTheirChaptersCanBeListed() = withDir { dir ->
+        assertTrue(TranslationSidecar.books(dir).isEmpty())
+        TranslationSidecar.putMerged(dir, "b2", 5, listOf("five"))
+        TranslationSidecar.putMerged(dir, "b1", 0, listOf("a", "b"))
+        TranslationSidecar.edit(dir, "b1", 0, 1, "MY b")
+        TranslationSidecar.putMerged(dir, "b1", 2, listOf("c"))
+        assertEquals(listOf("b1", "b2"), TranslationSidecar.books(dir))
+        assertEquals(listOf(0, 2), TranslationSidecar.chapters(dir, "b1"))
+        assertEquals(listOf(5), TranslationSidecar.chapters(dir, "b2"))
+        assertTrue(TranslationSidecar.chapters(dir, "none").isEmpty())
+    }
+
+    @Test
     fun everyWriteReportsTheChapterAndWhoseChangeItWas() = withDir { dir ->
         val heard = mutableListOf<Triple<String, Int, String?>>()
         val before = TranslationSidecar.onChange

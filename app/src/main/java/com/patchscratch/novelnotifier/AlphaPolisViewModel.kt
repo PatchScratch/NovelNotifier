@@ -195,7 +195,8 @@ private fun alpBookmarksJson(works: List<AlpWork>): String {
     return arr.toString()
 }
 
-private fun loadAlpBookmarks(prefs: android.content.SharedPreferences): List<AlpWork> = try {
+/** Also read by the sync bootstrap (TranslationSyncLog), which must not touch the ViewModel. */
+internal fun loadAlpBookmarks(prefs: android.content.SharedPreferences): List<AlpWork> = try {
     val arr = JSONArray(prefs.getString("alphapolis_bookmarks", "[]"))
     (0 until arr.length()).mapNotNull { i ->
         val o = arr.optJSONObject(i) ?: return@mapNotNull null

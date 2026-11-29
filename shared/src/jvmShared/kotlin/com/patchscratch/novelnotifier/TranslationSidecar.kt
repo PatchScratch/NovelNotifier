@@ -94,6 +94,16 @@ object TranslationSidecar {
         chapterKeys(root).count().coerceAtMost(chapterCount)
     }
 
+    /** The chapters of this book that carry a translation, in index order. */
+    fun chapters(dir: File, bookId: String): List<Int> = synchronized(lock) {
+        read(file(dir, bookId))?.let { chapterKeys(it).mapNotNull { it.toIntOrNull() } }?.sorted() ?: emptyList()
+    }
+
+    /** Every sidecar in [dir], by book id. */
+    fun books(dir: File): List<String> =
+        dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
+            ?.map { it.name.removeSuffix(".json") }?.sorted() ?: emptyList()
+
     fun deleteBook(dir: File, bookId: String) {
         runCatching { file(dir, bookId).delete() }
     }

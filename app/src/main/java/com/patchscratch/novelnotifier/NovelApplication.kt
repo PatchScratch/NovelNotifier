@@ -4,6 +4,10 @@ import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.util.Logger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * App process entry. Sets up the file debug log and a Coil ImageLoader that
@@ -20,6 +24,12 @@ class NovelApplication : Application(), ImageLoaderFactory {
         // the sync journal: this is where each of their writes is told of it.
         TranslationSidecar.onChange = { book, chapter, origin ->
             TranslationSyncLog.library(this, book, chapter, origin)
+        }
+        // Once per install, on its own: name what this device held before
+        // the sync journal existed. Never on the main thread — it opens
+        // every stored book the app still tracks.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { TranslationSyncLog.bootstrap(this@NovelApplication) }
         }
         // Desktop companion server: the toggle's pref survives reboots and
         // reinstalls, but the SERVICE does not — revive it whenever the app
