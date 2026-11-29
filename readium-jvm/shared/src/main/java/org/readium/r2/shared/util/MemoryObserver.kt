@@ -1,11 +1,14 @@
 package org.readium.r2.shared.util
 
-import android.content.ComponentCallbacks2
-import android.content.res.Configuration
 import org.readium.r2.shared.InternalReadiumApi
 
 /**
  * A memory observer reacts to a device reclaiming memory by releasing unused resources.
+ *
+ * On Android the system reports memory pressure through ComponentCallbacks2 and
+ * offers an adapter for it. A desktop JVM has no such callback, so the observer
+ * keeps only the parts that do not depend on it; a host app can still call
+ * [onTrimMemory] itself, for example from a MemoryPoolMXBean notification.
  */
 @InternalReadiumApi
 public interface MemoryObserver {
@@ -26,41 +29,12 @@ public interface MemoryObserver {
          * managed.
          */
         UiHidden,
-
-        ;
-
-        public companion object {
-            public fun fromLevel(level: Int): Level =
-                when (level) {
-                    ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> Background
-                    ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> UiHidden
-                    else -> Background
-                }
-        }
     }
 
     /**
-     * Called by the system when memory needs to be freed.
+     * Called when memory needs to be freed.
      *
      * Release unused resources according to the level.
      */
     public fun onTrimMemory(level: Level)
-
-    public companion object {
-        /**
-         * Wraps the given [observer] into a [ComponentCallbacks2] usable with Android's Context.
-         */
-        public fun asComponentCallbacks2(observer: MemoryObserver): ComponentCallbacks2 =
-            object : ComponentCallbacks2 {
-                override fun onConfigurationChanged(config: Configuration) {}
-
-                @Suppress("OVERRIDE_DEPRECATION")
-                @Deprecated("Deprecated in Java")
-                override fun onLowMemory() {}
-
-                override fun onTrimMemory(level: Int) {
-                    observer.onTrimMemory(Level.fromLevel(level))
-                }
-            }
-    }
 }

@@ -6,10 +6,8 @@
 
 package org.readium.r2.shared.util.asset
 
-import android.content.ContentResolver
 import org.readium.r2.shared.util.archive.ArchiveOpener
 import org.readium.r2.shared.util.archive.CompositeArchiveOpener
-import org.readium.r2.shared.util.content.ContentResourceFactory
 import org.readium.r2.shared.util.file.FileResourceFactory
 import org.readium.r2.shared.util.format.ArchiveSniffer
 import org.readium.r2.shared.util.format.AudioSniffer
@@ -39,20 +37,17 @@ import org.readium.r2.shared.util.resource.ResourceFactory
 import org.readium.r2.shared.util.zip.ZipArchiveOpener
 
 /**
- * Default implementation of [ResourceFactory] supporting file, content and http schemes.
+ * Default implementation of [ResourceFactory] supporting file and http schemes.
  *
- * @param contentResolver content resolver to use to support content scheme.
  * @param httpClient Http client to use to support http scheme.
  * @param additionalFactories Additional [ResourceFactory] to support additional schemes.
  */
 public class DefaultResourceFactory(
-    contentResolver: ContentResolver,
     httpClient: HttpClient,
     additionalFactories: List<ResourceFactory> = emptyList(),
 ) : ResourceFactory by CompositeResourceFactory(
     *additionalFactories.toTypedArray(),
     FileResourceFactory(),
-    ContentResourceFactory(contentResolver),
     HttpResourceFactory(httpClient)
 )
 

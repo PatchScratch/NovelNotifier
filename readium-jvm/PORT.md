@@ -36,11 +36,28 @@ made. Each step was recompiled before the next began.
 | 2 | `timber.log.Timber` — 17 call sites | 11 | No edit. A shim with the same name (`timber/log/Timber.kt`). |
 | 3 | `org.xmlpull.v1.XmlPullParser` | 1 | No edit. `net.sf.kxml:kxml2` provides it, as on Android. |
 | 4 | `@Parcelize`, `Parcelable`, `@IgnoredOnParcel`, `@TypeParceler`, `Parcel` | 30 | Removed. Android's IPC has no counterpart on the desktop. |
-| 5 | `R.string.*` (Android resources) | 2 | Excluded. An accessibility display helper for the navigator; nothing in the parser uses it. |
-| 6 | `android.net.Uri`, `UrlQuerySanitizer` | 5 | `Url`, `String`, `HttpRequest`: re-implemented on `java.net.URI`. `ContentResolver`, `ContentResource`: excluded. |
-| 7 | `android.graphics.Bitmap`, `BitmapFactory`, `android.util.Size` | 4 | `Bitmap`, `Decoding`, `CoverService`: re-implemented on `java.awt.image.BufferedImage` and `ImageIO`. `PdfDocument`: excluded. |
+| 5 | `R.string.*` (Android resources) | 2 | Removed from the port. An accessibility display helper for the navigator; nothing in the parser uses it. |
+| 6 | `android.net.Uri`, `UrlQuerySanitizer` | 5 | `Url`, `String`, `HttpRequest`: re-implemented on `java.net.URI`. `ContentResolver`, `ContentResource`: removed. |
+| 7 | `android.graphics.Bitmap`, `BitmapFactory`, `android.util.Size` | 4 | `Bitmap`, `Decoding`, `CoverService`: re-implemented on `java.awt.image.BufferedImage` and `ImageIO`. `PdfDocument`: removed. |
 | 8 | `android.icu.text.*` (`BreakIterator`, `Collator`, `StringSearch`), `android.os.Build` | 2 | Mapped to `java.text`. |
-| 9 | `ContentResolver`, `MediaStore`, `Context`, `ComponentCallbacks2`, `Bundle` | 11 | Android-only; excluded or reworked. |
+| 9 | `ContentResolver`, `MediaStore`, `Context`, `ComponentCallbacks2`, `Bundle` | 11 | The `content://` resource classes and the PDF renderer were removed; `MemoryObserver` and `CacheService` lost their Android half. |
+
+Six files were removed outright, all Android-only; the pristine commit
+`5e4271d` still has them:
+
+| File | Why it is Android-only |
+|---|---|
+| `accessibility/AccessibilityDisplayString.kt` | Strings from Android resources |
+| `accessibility/AccessibilityMetadataDisplayGuide.kt` | Strings from Android resources |
+| `util/pdf/PdfDocument.kt` | `android.graphics.pdf.PdfRenderer` |
+| `util/content/ContentResource.kt` | `content://` URIs |
+| `util/content/ContentResourceFactory.kt` | `content://` URIs |
+| `extensions/ContentResolver.kt` | `content://` URIs |
+
+They were removed rather than excluded in the build script: a source-set
+`exclude` on these files did not reach the compile task's sources under
+this Kotlin plugin (checked with an init-script probe), so the script
+would have looked right and done nothing.
 
 Each step below records what was actually done and what the compiler said
 afterwards.
@@ -51,3 +68,4 @@ afterwards.
 - **Build added:** the first compile of the untouched sources gave the list above: 1,271 errors in 63 files.
 - **Steps 1–3, no source edits:** `org.json`, `kxml2` and the `Timber` shim as dependencies. 684 errors in 50 files. Nothing about JSON, XML or logging is left in the compiler's list.
 - **Step 4, Parcelable removed:** in 30 files — the `@Parcelize`, `@IgnoredOnParcel`, `@TypeParceler` and `@WriteWith` annotations, their imports, `Parcelable` in supertype lists, and the two custom parcelers (`InstantParceler`, `JSONParceler`). A script did the repetitive part; the two leftovers it missed were finished by hand. 485 errors in 25 files.
+- **Step 5, Android-only classes removed:** the six files below the table. What referred to them was edited: `DefaultResourceFactory` and `AssetRetriever` take no `ContentResolver`; `InMemoryCacheService` takes no `Context` and registers no component callbacks; `MemoryObserver` keeps `Level` and `onTrimMemory`, and loses the Android adapter. 232 errors in 15 files — from here on, every file left needs real work.

@@ -6,8 +6,6 @@
 
 package org.readium.r2.shared.publication.services
 
-import android.content.ComponentCallbacks2
-import android.content.Context
 import kotlin.reflect.KClass
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
@@ -47,22 +45,16 @@ public var Publication.ServicesBuilder.cacheServiceFactory: ServiceFactory?
  * A basic [CacheService] implementation keeping the cached objects in memory.
  */
 @InternalReadiumApi
-public class InMemoryCacheService(context: Context?) : CacheService, MemoryObserver {
+public class InMemoryCacheService() : CacheService, MemoryObserver {
 
     public companion object {
-        public fun createFactory(context: Context?): (Publication.Service.Context) -> InMemoryCacheService = { _ ->
-            InMemoryCacheService(context)
+        public fun createFactory(): (Publication.Service.Context) -> InMemoryCacheService = { _ ->
+            InMemoryCacheService()
         }
     }
 
-    private val context = context?.applicationContext
     private val caches = mutableMapOf<String, Cache<*>>()
     private val mutex = Mutex()
-    private val componentCallbacks: ComponentCallbacks2 = MemoryObserver.asComponentCallbacks2(this)
-
-    init {
-        context?.registerComponentCallbacks(componentCallbacks)
-    }
 
     override suspend fun <T : Any> cacheOf(valueType: KClass<T>, namespace: String): Cache<T> =
         mutex.withLock {
@@ -76,8 +68,6 @@ public class InMemoryCacheService(context: Context?) : CacheService, MemoryObser
 
     @OptIn(DelicateCoroutinesApi::class)
     override fun close() {
-        context?.unregisterComponentCallbacks(componentCallbacks)
-
         GlobalScope.launch {
             caches.values.forEach { it.close() }
         }

@@ -6,7 +6,6 @@
 
 package org.readium.r2.shared.util.asset
 
-import android.content.ContentResolver
 import java.io.File
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Either
@@ -46,10 +45,9 @@ public class AssetRetriever private constructor(
     ) : this(AssetSniffer(formatSniffer, archiveOpener), resourceFactory, archiveOpener)
 
     public constructor(
-        contentResolver: ContentResolver,
         httpClient: HttpClient,
     ) : this(
-        DefaultResourceFactory(contentResolver, httpClient),
+        DefaultResourceFactory(httpClient),
         DefaultArchiveOpener(),
         DefaultFormatSniffer()
     )
