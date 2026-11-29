@@ -23,7 +23,9 @@ import org.json.JSONObject
  * handed back so the caller can keep it beside the winner. The glossary, and
  * the voices when both are lists, merge line by line instead (Wayne,
  * 2026-11-29): they are append-style files, so each side's lines are all
- * kept and nothing is a loser.
+ * kept and nothing is a loser. A deletion never crosses — and a line this
+ * device deleted is not handed back by the other side's copy of it
+ * (RemovedLines).
  */
 object TranslationSync {
 
@@ -141,12 +143,18 @@ object TranslationSync {
      *
      * Under a line rule there is never a loser: ours stay as they stand and
      * the other side's that we lack join them at the end. [local] itself
-     * comes back when the other side brought nothing new.
+     * comes back when the other side brought nothing new. [removed] is what
+     * this device deleted from the file (RemovedLines): a copy of it on the
+     * other side is not handed back.
      */
-    fun mergeLock(local: LockFile?, incoming: LockFile, rule: LockRule = LockRule.WHOLE): Pair<LockFile, LockFile?> {
+    fun mergeLock(
+        local: LockFile?, incoming: LockFile, rule: LockRule = LockRule.WHOLE, removed: Set<String> = emptySet()
+    ): Pair<LockFile, LockFile?> {
         if (local == null) return incoming to null
         if (local.content == incoming.content) return local to null
-        if (rule.joinsLines(local.content, incoming.content)) return (joinLines(local, incoming) ?: local) to null
+        if (rule.joinsLines(local.content, incoming.content)) {
+            return (joinLines(local, incoming, removed) ?: local) to null
+        }
         return if (incoming.updatedAt > local.updatedAt) {
             incoming to local.takeIf { it.content.isNotBlank() }
         } else {
@@ -181,13 +189,14 @@ object TranslationSync {
 
     /**
      * Both files' lines — ours in their order, then the other side's that we
-     * lack — or null when it brought nothing new. A line deleted here can
-     * come back from the other side's copy: a line merge cannot carry a
-     * deletion across.
+     * lack — or null when it brought nothing new. The other side's copy of a
+     * line deleted here stays out: it would otherwise come back every time
+     * the other device wrote the file.
      */
-    private fun joinLines(local: LockFile, incoming: LockFile): LockFile? {
+    private fun joinLines(local: LockFile, incoming: LockFile, removed: Set<String>): LockFile? {
         val have = local.content.lines().map { it.trim() }.filter { it.isNotEmpty() }.toHashSet()
-        val fresh = incoming.content.lines().map { it.trim() }.filter { it.isNotEmpty() && have.add(it) }
+        val fresh = incoming.content.lines().map { it.trim() }
+            .filter { it.isNotEmpty() && it !in removed && have.add(it) }
         if (fresh.isEmpty()) return null
         val text = if (local.content.isBlank()) fresh.joinToString("\n")
         else local.content + "\n" + fresh.joinToString("\n")

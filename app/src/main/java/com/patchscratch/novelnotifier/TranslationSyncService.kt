@@ -113,7 +113,10 @@ class TranslationSyncService(private val ctx: Context) {
         val incoming = TranslationSync.LockFile(c.optString("content"), c.optLong("at", System.currentTimeMillis()))
         // An empty file where this device has none is not a change to make.
         if (local == null && incoming.content.isBlank()) { skipped.put(reason(c, "empty")); return }
-        val (winner, loser) = TranslationSync.mergeLock(local, incoming, TranslationSync.lockRule(name))
+        // A line this device deleted is not handed back by the other side's copy of it.
+        val (winner, loser) = TranslationSync.mergeLock(
+            local, incoming, TranslationSync.lockRule(name), removed = RemovedLines.read(f)
+        )
         // The older file is never dropped: it is kept beside the winner,
         // and written first — a death between the two loses nothing.
         loser?.let {

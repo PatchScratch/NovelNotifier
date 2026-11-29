@@ -140,9 +140,13 @@ object XlateStack {
 
     /** Atomic; false when the file already holds exactly [text]. */
     fun write(f: File, text: String): Boolean {
-        if (read(f) == text.trim()) return false
+        val before = read(f)
+        if (before == text.trim()) return false
         f.parentFile?.mkdirs()
         TranslationEdits.writeTextAtomic(f, text)
+        // What a line-merged file lost is remembered, so that sync does not
+        // hand it back (the prompt is a whole file; nothing to remember).
+        if (TranslationSync.lockRule(f.name) != TranslationSync.LockRule.WHOLE) RemovedLines.update(f, before, text)
         return true
     }
 

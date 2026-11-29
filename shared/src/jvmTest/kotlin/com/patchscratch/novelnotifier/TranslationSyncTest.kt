@@ -292,10 +292,18 @@ class TranslationSyncTest {
     }
 
     @Test
-    fun aLineDeletedHereCanComeBackFromTheOtherSide() {
-        // The caveat that came with the rule: a line merge carries no deletion.
-        val (winner, _) = TranslationSync.mergeLock(lock("a\nc", 30L), lock("a\nb\nc", 10L), glossary)
-        assertEquals("a\nc\nb", winner.content)
+    fun aLineDeletedHereStaysDeletedOnceItIsRemembered() {
+        val mine = lock("a\nc", 30L)
+        // With nothing remembered, the other side's copy of the line would come back…
+        val (back, _) = TranslationSync.mergeLock(mine, lock("a\nb\nc", 10L), glossary)
+        assertEquals("a\nc\nb", back.content)
+        // …remembered, it stays out, and the merge brings nothing: the file is left alone
+        val (kept, loser) = TranslationSync.mergeLock(mine, lock("a\nb\nc", 10L), glossary, removed = setOf("b"))
+        assertSame(mine, kept)
+        assertNull(loser)
+        // a changed version of the line is a different line, and comes
+        val (edited, _) = TranslationSync.mergeLock(mine, lock("a\nb!\nc", 10L), glossary, removed = setOf("b"))
+        assertEquals("a\nc\nb!", edited.content)
     }
 
     @Test
