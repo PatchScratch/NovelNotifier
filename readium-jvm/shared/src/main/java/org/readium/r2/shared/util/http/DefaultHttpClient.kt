@@ -6,7 +6,6 @@
 
 package org.readium.r2.shared.util.http
 
-import android.os.Bundle
 import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.io.IOException
@@ -209,7 +208,7 @@ public class DefaultHttpClient(
         // > A user agent should never automatically redirect a request more than 5 times, since
         // > such redirections usually indicate an infinite loop.
         // > https://www.rfc-editor.org/rfc/rfc1945.html#section-9.3
-        val redirectCount = request.extras.getInt(EXTRA_REDIRECT_COUNT)
+        val redirectCount = request.extras[EXTRA_REDIRECT_COUNT] as? Int ?: 0
         if (redirectCount > 5) {
             return Try.failure(
                 HttpError.Redirection(
@@ -236,9 +235,7 @@ public class DefaultHttpClient(
                     .takeUnless { it.isEmpty() }
                     ?.let { put("Cookie", it) }
             },
-            extras = Bundle().apply {
-                putInt(EXTRA_REDIRECT_COUNT, redirectCount + 1)
-            }
+            extras = mapOf(EXTRA_REDIRECT_COUNT to redirectCount + 1)
         )
 
         return callback

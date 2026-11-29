@@ -9,7 +9,6 @@
 
 package org.readium.r2.shared.extensions
 
-import android.net.Uri
 import java.security.MessageDigest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -19,6 +18,7 @@ import kotlinx.datetime.toInstant
 import org.json.JSONException
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
+import org.readium.r2.shared.util.percentEncode
 
 /**
  * If this string starts with the given [prefix], returns this string.
@@ -75,7 +75,7 @@ internal fun String.toJsonOrNull(): JSONObject? =
  * Equivalent to Swift's `string.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)`
  */
 internal fun String.percentEncodedPath(): String =
-    Uri.encode(this, "$&+,/:=@")
+    percentEncode(this, "$&+,/:=@")
 
 /**
  * Percent-encodes an URL query key or value.
@@ -83,7 +83,7 @@ internal fun String.percentEncodedPath(): String =
  * Equivalent to Swift's `string.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)`
  */
 internal fun String.percentEncodedQuery(): String =
-    Uri.encode(this, "$+,/?:=@")
+    percentEncode(this, "$+,/?:=@")
 
 /**
  * Percent-encodes the invalid characters of a full URL query or fragment.
@@ -96,7 +96,7 @@ internal fun String.percentEncodedQuery(): String =
  * double-encoded into `%2520` when a partially-encoded query/fragment triggers this fallback.
  */
 internal fun String.percentEncodedQueryOrFragment(): String =
-    Uri.encode(this, "$&+,/:;=?@%")
+    percentEncode(this, "$&+,/:;=?@%")
 
 /**
  * Returns whether the String receiver contains only printable ASCII characters.

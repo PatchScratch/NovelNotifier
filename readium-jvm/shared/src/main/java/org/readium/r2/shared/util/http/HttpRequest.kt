@@ -6,14 +6,13 @@
 
 package org.readium.r2.shared.util.http
 
-import android.net.Uri
-import android.os.Bundle
 import java.io.Serializable
 import java.net.URLEncoder
 import kotlin.time.Duration
 import org.readium.r2.shared.extensions.toMutable
 import org.readium.r2.shared.util.AbsoluteUrl
-import org.readium.r2.shared.util.toUri
+import org.readium.r2.shared.util.RawUrl
+import org.readium.r2.shared.util.percentEncode
 
 /**
  * Holds the information about an HTTP request performed by an [HttpClient].
@@ -22,12 +21,12 @@ import org.readium.r2.shared.util.toUri
  * @param method HTTP method to use for the request.
  * @param headers Additional HTTP headers to use.
  * @param body Content put in the body of the HTTP request.
- * @param extras Bundle of additional information, which might be used by a specific implementation
+ * @param extras Additional information, which might be used by a specific implementation
  *        of HTTPClient.
  * @param connectTimeout Timeout used when establishing a connection to the resource. A null timeout
  *        is interpreted as the default value, while a timeout of zero as an infinite timeout.
- * @param readTimeout Timeout used when reading the input stream. A null timeout is interpreted
- *        as the default value, while a timeout of zero as an infinite timeout.
+ * @param readTimeout Timeout used when reading the input stream. A null timeout is interpreted as
+ *        the default value, while a timeout of zero as an infinite timeout.
  * @param allowUserInteraction If true, the user might be presented with interactive dialogs, such
  *        as popping up an authentication dialog.
  */
@@ -36,7 +35,7 @@ public class HttpRequest(
     public val method: Method = Method.GET,
     public val headers: Map<String, List<String>> = mapOf(),
     public val body: Body? = null,
-    public val extras: Bundle = Bundle(),
+    public val extras: Map<String, Any> = emptyMap(),
     public val connectTimeout: Duration? = null,
     public val readTimeout: Duration? = null,
     public val allowUserInteraction: Boolean = false,
@@ -82,17 +81,24 @@ public class HttpRequest(
         public var method: Method = Method.GET,
         public var headers: MutableMap<String, MutableList<String>> = mutableMapOf(),
         public var body: Body? = null,
-        public var extras: Bundle = Bundle(),
+        public var extras: Map<String, Any> = emptyMap(),
         public var connectTimeout: Duration? = null,
         public var readTimeout: Duration? = null,
         public var allowUserInteraction: Boolean = false,
     ) {
 
-        private var uriBuilder: Uri.Builder = url.toUri().buildUpon()
+        // Upstream collects the appended parameters in an android.net.Uri.Builder, but [build]
+        // takes the URL unchanged, so they never reach the request. Kept as it is: the port
+        // behaves like Android, and the fix belongs upstream.
+        private var query: RawUrl = RawUrl.parse(url.toString())
 
         public fun appendQueryParameter(key: String, value: String?): Builder {
             if (value != null) {
-                uriBuilder.appendQueryParameter(key, value)
+                val parameter = percentEncode(key) + "=" + percentEncode(value)
+                val oldQuery = query.query
+                query = query.copy(
+                    query = if (oldQuery.isNullOrEmpty()) parameter else "$oldQuery&$parameter"
+                )
             }
             return this
         }

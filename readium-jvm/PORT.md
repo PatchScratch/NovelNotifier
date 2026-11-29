@@ -69,3 +69,19 @@ afterwards.
 - **Steps 1–3, no source edits:** `org.json`, `kxml2` and the `Timber` shim as dependencies. 684 errors in 50 files. Nothing about JSON, XML or logging is left in the compiler's list.
 - **Step 4, Parcelable removed:** in 30 files — the `@Parcelize`, `@IgnoredOnParcel`, `@TypeParceler` and `@WriteWith` annotations, their imports, `Parcelable` in supertype lists, and the two custom parcelers (`InstantParceler`, `JSONParceler`). A script did the repetitive part; the two leftovers it missed were finished by hand. 485 errors in 25 files.
 - **Step 5, Android-only classes removed:** the six files below the table. What referred to them was edited: `DefaultResourceFactory` and `AssetRetriever` take no `ContentResolver`; `InMemoryCacheService` takes no `Context` and registers no component callbacks; `MemoryObserver` keeps `Level` and `onTrimMemory`, and loses the Android adapter. 232 errors in 15 files — from here on, every file left needs real work.
+- **Step 6, `Url` on `java.net.URI`:** `Url`, `AbsoluteUrl` and `RelativeUrl` now hold a `java.net.URI`. Android's `Uri` keeps a URL as written and edits it one piece at a time through its `Builder`; a new internal helper, `util/RawUrl.kt`, does the same on the raw string (split with the regular expression of RFC 3986 appendix B, replace a piece, put it back together), so a piece that was not edited comes out byte for byte. Encoding and decoding follow Android's `Uri.encode` and `Uri.decode`, read off AOSP's source rather than from memory: the kept set is `A-Z a-z 0-9 _ - ! . ~ ' ( ) *` plus the allowed characters, UTF-8, upper-case hex; a path is cut on `/` before its segments are decoded. `String.kt` uses the same encoder. `HttpRequest.extras` is a `Map<String, Any>` instead of a `Bundle` (`DefaultHttpClient` keeps its redirect count in it). 96 errors in 5 files — only images (step 7) and ICU (step 8) are left.
+
+  Gone from the API: `Uri.toUrl()`, `Uri.toAbsoluteUrl()`, `Uri.toRelativeUrl()` and `Url.toUri()`, since there is no `android.net.Uri` here.
+
+  Four differences from Android, each deliberate:
+
+  | What | Android | Here | Why |
+  |---|---|---|---|
+  | `normalize()` | `File.normalize()` | Collapses `.` and `..` with `/` as the only separator | `File` follows the platform separator; on Windows the URL would have got backslashes |
+  | `Url.query` | Values go through `UrlQuerySanitizer`'s default sanitiser: a space, `"`, `'`, `&`, `%` or a non-ASCII character becomes `_`, and `%XX` is decoded one byte to one character | The decoded value | The KDoc says "decoded". Nothing in `shared` or `streamer` reads this property. |
+  | `relativize()` | Android's `java.net.URI` does not add `/` to the base path | The regular JRE's | Readium's own unit tests run on the JRE and expect the JRE's result |
+  | `URL.toUrl()`, `URI.toUrl()` | An illegal character is kept (`file:/a b`) | It is percent-encoded (`file:///a%20b`) | `java.net.URI` refuses it; the file is the same |
+
+  Kept as upstream has it, although it looks like a bug: `HttpRequest.Builder.appendQueryParameter()` collects parameters that `build()` never reads, so they are not part of the request. No caller in `shared` or `streamer`; the fix belongs upstream.
+
+  Noted, not changed: `File.toUrl()` encodes the `File`'s own path, so on Windows a URL would carry backslashes as `%5C`. `toFile()` accepts them back, so the two round-trip; this is worth a look when the desktop app opens books on Windows.

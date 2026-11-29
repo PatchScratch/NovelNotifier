@@ -8,8 +8,6 @@
 
 package org.readium.r2.shared.util
 
-import android.net.Uri
-import android.net.UrlQuerySanitizer
 import java.io.File
 import java.net.URI
 import java.net.URL
@@ -27,7 +25,11 @@ import org.readium.r2.shared.extensions.tryOrNull
  */
 public sealed class Url  {
 
-    internal abstract val uri: Uri
+    /** The validated string form; `java.net.URI` gives it back exactly as written. */
+    internal abstract val uri: URI
+
+    /** The string form split into its pieces, for the operations that replace one of them. */
+    internal val raw: RawUrl get() = RawUrl.parse(uri.toString())
 
     public companion object {
 
@@ -42,10 +44,10 @@ public sealed class Url  {
          */
         public operator fun invoke(url: String): Url? {
             if (!url.isValidUrl()) return null
-            return invoke(Uri.parse(url))
+            return invoke(URI(url))
         }
 
-        internal operator fun invoke(uri: Uri): Url? =
+        internal operator fun invoke(uri: URI): Url? =
             if (uri.isAbsolute) {
                 AbsoluteUrl(uri)
             } else {
@@ -66,7 +68,7 @@ public sealed class Url  {
         get() = if (path?.endsWith("/") == true) {
             null
         } else {
-            uri.lastPathSegment
+            lastPathSegment(raw.path)
         }
 
     /**
@@ -111,11 +113,11 @@ public sealed class Url  {
     @InternalReadiumApi
     public val query: Query get() =
         Query(
-            UrlQuerySanitizer(removeFragment().toString()).parameterList
+            parseQuery(raw.query)
                 .map { p ->
                     QueryParameter(
-                        name = p.mParameter,
-                        value = p.mValue.takeUnless { it.isBlank() }
+                        name = p.first,
+                        value = p.second?.takeUnless { it.isBlank() }
                     )
                 }
         )
@@ -127,7 +129,7 @@ public sealed class Url  {
         if (uri.query == null) {
             this
         } else {
-            checkNotNull(invoke(uri.buildUpon().clearQuery().build()))
+            replace(raw.copy(query = null))
         }
 
     /**
@@ -135,13 +137,7 @@ public sealed class Url  {
      */
     @InternalReadiumApi
     public fun addFragment(fragment: String): Url =
-        checkNotNull(
-            invoke(
-                this.uri.buildUpon()
-                    .fragment(fragment)
-                    .build()
-            )
-        )
+        replace(raw.copy(fragment = percentEncode(fragment)))
 
     /**
      * Returns the decoded fragment present in this URL, if any.
@@ -157,7 +153,7 @@ public sealed class Url  {
             this
         } else {
             // FIXME: Check URL with only a fragment #id
-            checkNotNull(invoke(uri.buildUpon().fragment(null).build()))
+            replace(raw.copy(fragment = null))
         }
 
     /**
@@ -171,7 +167,7 @@ public sealed class Url  {
     public open fun resolve(url: Url): Url =
         when (url) {
             is AbsoluteUrl -> url
-            is RelativeUrl -> checkNotNull(toURI().resolve(url.toURI()).toUrl())
+            is RelativeUrl -> checkNotNull(uri.resolve(url.uri).toUrl())
         }
 
     /**
@@ -186,7 +182,7 @@ public sealed class Url  {
         // Unlike the regular JRE (used in unit tests), the Android implementation of URI doesn't
         // add "/" at the end of the base if it's missing. We might need to align the behaviors
         // at some point.
-        return checkNotNull(toURI().relativize(url.toURI()).toUrl())
+        return checkNotNull(uri.relativize(url.uri).toUrl())
     }
 
     /**
@@ -195,22 +191,18 @@ public sealed class Url  {
      * https://datatracker.ietf.org/doc/html/rfc3986#section-6
      */
     public open fun normalize(): Url =
-        uri.buildUpon()
-            .apply {
-                path?.let {
-                    var normalizedPath = File(it).normalize().path
+        replace(
+            raw.copy(
+                path = path?.let {
+                    var normalizedPath = normalizeDecodedPath(it)
                     if (it.endsWith("/")) {
                         normalizedPath += "/"
                     }
-                    path(normalizedPath)
-                }
-
-                if (this@Url is AbsoluteUrl) {
-                    scheme(scheme.value)
-                }
-            }
-            .build()
-            .toUrl()!!
+                    percentEncode(normalizedPath, "/")
+                } ?: raw.path,
+                scheme = if (this is AbsoluteUrl) scheme.value else raw.scheme
+            )
+        )
 
     override fun toString(): String =
         uri.toString()
@@ -271,7 +263,7 @@ public sealed class Url  {
 /**
  * Represents an absolute Uniform Resource Locator.
  */
-public class AbsoluteUrl private constructor(override val uri: Uri) : Url() {
+public class AbsoluteUrl private constructor(override val uri: URI) : Url() {
 
     public companion object {
 
@@ -280,13 +272,13 @@ public class AbsoluteUrl private constructor(override val uri: Uri) : Url() {
          */
         public operator fun invoke(url: String): AbsoluteUrl? {
             if (!url.isValidUrl()) return null
-            return invoke(Uri.parse(url))
+            return invoke(URI(url))
         }
 
-        internal operator fun invoke(uri: Uri): AbsoluteUrl? =
+        internal operator fun invoke(uri: URI): AbsoluteUrl? =
             tryOrNull {
                 require(uri.isAbsolute)
-                require(uri.isHierarchical)
+                require(!uri.isOpaque)
                 AbsoluteUrl(uri)
             }
     }
@@ -342,7 +334,7 @@ public class AbsoluteUrl private constructor(override val uri: Uri) : Url() {
 /**
  * Represents a relative Uniform Resource Locator.
  */
-public class RelativeUrl private constructor(override val uri: Uri) : Url() {
+public class RelativeUrl private constructor(override val uri: URI) : Url() {
 
     public companion object {
 
@@ -351,12 +343,12 @@ public class RelativeUrl private constructor(override val uri: Uri) : Url() {
          */
         public operator fun invoke(url: String): RelativeUrl? {
             if (!url.isValidUrl()) return null
-            return invoke(Uri.parse(url))
+            return invoke(URI(url))
         }
 
-        internal operator fun invoke(uri: Uri): RelativeUrl? =
+        internal operator fun invoke(uri: URI): RelativeUrl? =
             tryOrNull {
-                require(uri.isRelative)
+                require(!uri.isAbsolute)
                 RelativeUrl(uri)
             }
     }
@@ -434,30 +426,19 @@ private fun encodeEpubHrefSuffix(suffix: String): String {
 public fun File.toUrl(isDirectory: Boolean): AbsoluteUrl {
     require(isAbsolute)
 
-    val uri = Uri.Builder().also {
-        it.scheme("file")
-        it.authority("")
-        it.path(path)
-        if (isDirectory) it.appendPath("")
-    }.build()
+    val uri = RawUrl(
+        scheme = "file",
+        authority = "",
+        path = percentEncode(path, "/") + if (isDirectory) "/" else "",
+        query = null,
+        fragment = null
+    ).toString()
 
     return checkNotNull(AbsoluteUrl(uri))
 }
 
-public fun Uri.toUrl(): Url? =
-    Url(this)
-
-public fun Uri.toAbsoluteUrl(): AbsoluteUrl? =
-    AbsoluteUrl(this)
-
-public fun Uri.toRelativeUrl(): RelativeUrl? =
-    RelativeUrl(this)
-
-public fun Url.toUri(): Uri =
-    uri
-
 internal fun Url.toURI(): URI =
-    URI(toString())
+    uri
 
 public fun URL.toUrl(): Url? =
     Url(toUri())
@@ -468,11 +449,11 @@ public fun URL.toAbsoluteUrl(): AbsoluteUrl? =
 public fun URL.toRelativeUrl(): RelativeUrl? =
     RelativeUrl(toUri())
 
-private fun URL.toUri(): Uri =
-    Uri.parse(toString()).addFileAuthority()
+private fun URL.toUri(): URI =
+    lenientUri(toString()).addFileAuthority()
 
 public fun URI.toUrl(): Url? =
-    Url(Uri.parse(toString()).addFileAuthority())
+    Url(lenientUri(toString()).addFileAuthority())
 
 /**
  * [URL] and [URI] can return a file URL without the empty authority, which is invalid.
@@ -480,12 +461,14 @@ public fun URI.toUrl(): Url? =
  * This method adds the empty authority if needed, for example:
  * `file:/path/to/file` becomes `file:///path/to/file`
  */
-private fun Uri.addFileAuthority(): Uri =
-    if (scheme?.lowercase() != "file" || authority != null) {
-        this
-    } else {
-        buildUpon().authority("").build()
-    }
+private fun URI.addFileAuthority(): URI =
+    RawUrl.parse(toString()).addFileAuthority().let { URI(it.toString()) }
+
+/**
+ * Replaces this URL by [raw], one of its pieces changed.
+ */
+private fun Url.replace(raw: RawUrl): Url =
+    checkNotNull(Url(URI(raw.toString())))
 
 private fun String.isValidUrl(): Boolean =
     // Uri.parse doesn't really validate the URL, it could contain invalid characters, so we use
