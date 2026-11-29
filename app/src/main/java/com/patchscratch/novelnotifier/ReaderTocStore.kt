@@ -35,6 +35,9 @@ object ReaderTocStore {
         if (f.isFile) JSONObject(f.readText()) else JSONObject()
     }.getOrDefault(JSONObject())
 
+    /** Every series with an entry here — one of the sync bootstrap's sources of series keys. */
+    fun seriesKeys(context: Context): List<String> = read(context).keys().asSequence().toList()
+
     private fun write(context: Context, root: JSONObject) {
         runCatching { file(context).writeText(root.toString()) }
     }

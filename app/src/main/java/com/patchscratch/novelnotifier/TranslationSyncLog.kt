@@ -1,6 +1,10 @@
 package com.patchscratch.novelnotifier
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -47,22 +51,39 @@ object TranslationSyncLog {
     fun lock(context: Context, seriesKey: String, name: String, origin: String? = null) =
         note(context, origin, "lock", SyncJournal.key("series" to seriesKey.ifBlank { null }, "name" to name))
 
-    private const val BOOTSTRAPPED = "sync_bootstrapped"
-    private val LOCK_NAMES = listOf(XlateStack.PROMPT, XlateStack.GLOSSARY, XlateStack.VOICES)
+    // --- the one-time bootstrap ---------------------------------------------
+
+    /** Int: which bootstrap rule has run here. */
+    private const val BOOTSTRAP = "sync_bootstrap"
+    /** The first rule's flag, which named tracked series only; retired by version 2. */
+    private const val BOOTSTRAP_V1 = "sync_bootstrapped"
+    private const val BOOTSTRAP_VERSION = 2
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * A device that translated before sync existed holds changes no journal
      * ever saw. Name them once, so that another device can learn of them:
-     * every library sidecar, and the site books and lock files of every
-     * series the app still tracks — its NU lists and the three JP sites'
-     * bookmarks. A stored book of a series that is no longer tracked
-     * anywhere waits until it is next opened. Runs once per install; a run
-     * that fails is simply tried again at the next start.
+     * every library sidecar, every lock file, and every stored chapter that
+     * carries a translation (Wayne, 2026-11-29: everything the phone has).
+     *
+     * A stored book and a lock folder are named by a hash, so the walk needs
+     * each series' key from somewhere: the series the app tracks (its NU
+     * lists and the three JP sites' bookmarks), a stored ToC, a library
+     * series or volume, or a store's own note (SeriesNames). Books and
+     * folders none of those put a name to are counted in the log, not
+     * guessed at — a store resolves their series again, and they are named
+     * then ([attributed]).
+     *
+     * Runs once per install for each rule; a run that fails is simply tried
+     * again at the next start. Version 2 names everything; version 1 named
+     * tracked series only.
      */
     fun bootstrap(context: Context) {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(BOOTSTRAPPED, false)) return
+        if (prefs.getInt(BOOTSTRAP, 0) >= BOOTSTRAP_VERSION) return
+        val started = android.os.SystemClock.elapsedRealtime()
         var named = 0
         try {
             val dir = LocalTranslationStore.dir(app)
@@ -71,41 +92,76 @@ object TranslationSyncLog {
                     library(app, bookId, chapter); named++
                 }
             }
-            val series = trackedSeriesUrls(app)
-            for (url in series) {
-                for (book in EpubStore.bookFiles(app, url) + EpubStore.legacyBookFiles(app, url)) {
-                    for (doc in EpubStore.readAllChapterDocs(book)) {
-                        if (doc.translation != null) { site(app, url, doc.url); named++ }
-                    }
-                }
-                named += nameLockFiles(app, url)
+            // The global lock files belong to no series.
+            val walk = EpubStore.StoredWalk(app)
+            named += nameSeries(app, walk, "")
+            // A series noted while the walk runs (the user is reading) is
+            // picked up by the next look.
+            val tracked = seriesKeys(app)
+            val done = mutableSetOf<String>()
+            val withSomething = mutableSetOf<String>()
+            while (true) {
+                val fresh = (tracked + SeriesNames.known(app).values).filter { it.isNotBlank() && it !in done }
+                if (fresh.isEmpty()) break
+                done += fresh
+                fresh.forEach { key -> if (nameSeries(app, walk, key) > 0) withSomething += key }
             }
-            named += nameLockFiles(app, "")
-            for (s in LocalLibraryStore.seriesList(app)) {
-                named += nameLockFiles(app, TranslationKeys.librarySeries(s.id))
-            }
-            prefs.edit().putBoolean(BOOTSTRAPPED, true).apply()
-            DebugLog.log("SYNC", "bootstrap: named $named existing translations and lock files (${series.size} tracked series)")
+            prefs.edit().putInt(BOOTSTRAP, BOOTSTRAP_VERSION).remove(BOOTSTRAP_V1).apply()
+            DebugLog.log(
+                "SYNC", "bootstrap v$BOOTSTRAP_VERSION: named $named translations and lock files " +
+                    "(${withSomething.size} series hold them, of ${done.size} known) — not named: " +
+                    "${walk.unattributed(done.filter { !TranslationKeys.isLibrary(it) })} stored books and " +
+                    "${XlateStack.unattributedLockDirs(app, done)} lock folders of no known series — " +
+                    "in ${android.os.SystemClock.elapsedRealtime() - started} ms"
+            )
         } catch (e: Exception) {
-            // The flag stays false: the next start tries again.
+            // The version stays behind: the next start tries again.
             DebugLog.log("SYNC", "bootstrap failed after $named: ${e.message}", e)
         }
     }
 
-    private fun nameLockFiles(context: Context, seriesKey: String): Int =
-        LOCK_NAMES.count { name ->
-            XlateStack.file(context, seriesKey, name).isFile && run { lock(context, seriesKey, name); true }
-        }
+    /**
+     * A store just resolved [key] for the first time on this install. Once
+     * the bootstrap has run, what that series holds would wait for a next
+     * bootstrap that never comes: name it now. Before it has run there is
+     * nothing to do — its last look at the noted names picks the series up.
+     */
+    fun attributed(context: Context, key: String) {
+        val app = context.applicationContext
+        if (app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(BOOTSTRAP, 0) < BOOTSTRAP_VERSION) return
+        scope.launch { runCatching { nameSeries(app, EpubStore.StoredWalk(app), key) } }
+    }
 
-    /** Every series the app still tracks, under the URL the reader opens it by. */
-    private fun trackedSeriesUrls(context: Context): Set<String> {
+    /** What one series holds that sync should know of: stored chapters with a translation, and its lock files. */
+    private fun nameSeries(context: Context, walk: EpubStore.StoredWalk, key: String): Int {
+        var named = 0
+        if (!TranslationKeys.isLibrary(key)) {
+            for (book in walk.booksOf(key)) {
+                for (doc in EpubStore.readAllChapterDocs(book)) {
+                    if (doc.translation != null) { site(context, key, doc.url); named++ }
+                }
+            }
+        }
+        XlateStack.lockFilesPresent(context, key).forEach { lock(context, key, it); named++ }
+        return named
+    }
+
+    /**
+     * Every series key the app can name without a note: the site series it
+     * tracks (under the URL the reader opens them by), those with a stored
+     * ToC, and every library series and volume.
+     */
+    private fun seriesKeys(context: Context): Set<String> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val nu = runCatching { loadListSnapshot(context).novelsByList.values.flatten().map { it.seriesUrl } }
         val syosetu = runCatching { loadSyosetuBookmarks(context).map { it.url } }
         val kakuyomu = runCatching { loadKakuyomuBookmarks(prefs).map { it.url } }
         val alp = runCatching { loadAlpBookmarks(prefs).map { it.url } }
-        return listOf(nu, syosetu, kakuyomu, alp).flatMap { it.getOrDefault(emptyList()) }
-            .filter { it.isNotBlank() }.toSet()
+        val tocs = runCatching { ReaderTocStore.seriesKeys(context) }.getOrDefault(emptyList())
+        val site = listOf(nu, syosetu, kakuyomu, alp).flatMap { it.getOrDefault(emptyList()) } + tocs
+        val library = LocalLibraryStore.seriesList(context).map { TranslationKeys.librarySeries(it.id) } +
+            LocalLibraryStore.indexRows(context).map { TranslationKeys.libraryVolume(it.optString("id")) }
+        return (site + library).filter { it.isNotBlank() }.toSet()
     }
 
     private fun note(context: Context, origin: String?, kind: String, key: JSONObject) {

@@ -65,6 +65,7 @@ fun XlateFilesScreen(
         LockField(context, "", XlateStack.PROMPT, t("prompt.txt — translator style", "prompt.txt — 翻訳スタイル"))
         LockField(context, "", XlateStack.GLOSSARY, t("glossary.txt — names & terms", "glossary.txt — 人名・用語"))
         LockField(context, "", XlateStack.VOICES, t("voices.txt — character voices", "voices.txt — キャラの声"))
+        ConflictNotice(context, "")
 
         if (hasSeries) {
             Text(
@@ -75,8 +76,34 @@ fun XlateFilesScreen(
             LockField(context, seriesKey, XlateStack.PROMPT, t("prompt.txt (replaces global)", "prompt.txt（全体を置換）"))
             LockField(context, seriesKey, XlateStack.GLOSSARY, t("glossary.txt (appends)", "glossary.txt（追記）"))
             LockField(context, seriesKey, XlateStack.VOICES, t("voices.txt (appends)", "voices.txt（追記）"))
+            ConflictNotice(context, seriesKey)
         }
     }
+}
+
+/**
+ * One line when sync left conflict copies in this layer: the older versions
+ * it kept beside the winners of two edited prompts. They are safe and not
+ * used; comparing and merging them is the desktop's (Batch 7). Listed anew
+ * whenever a lock file is written, which is also when a copy appears.
+ */
+@Composable
+private fun ConflictNotice(context: android.content.Context, seriesKey: String) {
+    var copies by remember(seriesKey) { mutableStateOf<List<java.io.File>>(emptyList()) }
+    LaunchedEffect(seriesKey, XlateStack.revision) {
+        copies = XlateStack.conflictCopies(context, seriesKey)
+    }
+    if (copies.isEmpty()) return
+    val n = copies.size
+    Text(
+        t(
+            "Sync kept $n older ${if (n == 1) "copy" else "copies"} of a file here, unused (latest: ${copies.last().name}).",
+            "同期の競合で古いコピー${n}件を保持中（未使用・最新: ${copies.last().name}）。"
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.tertiary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+    )
 }
 
 /**

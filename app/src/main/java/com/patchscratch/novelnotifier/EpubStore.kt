@@ -71,8 +71,10 @@ object EpubStore {
         }
     }
 
-    fun bookFile(context: Context, seriesUrl: String, bucket: String): File =
-        dir(context).resolve(seriesUrl.hashCode().toUInt().toString() + "-" + bucket + ".epub")
+    fun bookFile(context: Context, seriesUrl: String, bucket: String): File {
+        SeriesNames.resolve(context, seriesUrl)
+        return dir(context).resolve(seriesUrl.hashCode().toUInt().toString() + "-" + bucket + ".epub")
+    }
 
     /**
      * Layout-variant twin of a bucket book (`<hash>-v2-jp.epub`), written when
@@ -95,12 +97,41 @@ object EpubStore {
      * (`-jp`/`-en`) and the legacy book must not match. */
     internal val BOOK_NAME = Regex("""^\d+-(v\d+|p\d+)\.epub$""")
 
-    /** All bucket files that exist for the series (legacy + variants excluded). */
+    /**
+     * All bucket files that exist for the series (legacy + variants
+     * excluded). Resolving them notes the series (SeriesNames): a stored
+     * book is named by a hash, and this is where its key is known.
+     */
     fun bookFiles(context: Context, seriesUrl: String): List<File> {
+        SeriesNames.resolve(context, seriesUrl)
         val prefixes = prefixesOf(seriesUrl)
         return dir(context).listFiles().orEmpty()
             .filter { f -> prefixes.any { f.name.startsWith(it) } && BOOK_NAME.matches(f.name) }
             .sorted()
+    }
+
+    /**
+     * Every stored book of the series — the bucket files and a legacy one —
+     * for a LOOK: the series is not noted. The sync bootstrap asks this of
+     * thousands of series; the stores themselves go through [bookFiles] and
+     * [bookFile]. One folder listing serves the whole walk.
+     */
+    internal class StoredWalk(context: Context) {
+        private val files = dir(context).listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".epub") }
+
+        fun booksOf(seriesUrl: String): List<File> {
+            val prefixes = prefixesOf(seriesUrl)
+            return files.filter { f ->
+                val bucket = prefixes.any { f.name.startsWith(it) } && BOOK_NAME.matches(f.name)
+                bucket || prefixes.any { f.name == it.removeSuffix("-") + ".epub" }
+            }
+        }
+
+        /** How many book files none of [seriesUrls] can be put to — layout twins included. */
+        fun unattributed(seriesUrls: Collection<String>): Int {
+            val prefixes = seriesUrls.flatMap { prefixesOf(it) }.toSet()
+            return files.count { f -> prefixes.none { f.name.startsWith(it) } }
+        }
     }
 
     fun bucketsOf(context: Context, seriesUrl: String): List<String> =
@@ -1078,13 +1109,19 @@ ${doc.translationMeta?.let { m -> """<script type="application/json" id="nn-tran
             ?: return SyncApply.NOT_STORED
         val title = readBookMeta(book)?.title ?: seriesUrl
         var outcome = SyncApply.UNCHANGED
+        var keptOurs = false
         rewriteChapter(context, title, seriesUrl, chapterUrl) { doc ->
             val local = doc.syncChapter()
             val merged = TranslationSync.mergeChapter(local, incoming)
             outcome = if (merged === local) SyncApply.UNCHANGED else SyncApply.APPLIED
+            keptOurs = !TranslationSync.echoes(incoming, merged)
             if (merged === local) doc else doc.withMerged(TranslationEdits.Merged(merged.paragraphs, merged.meta))
         }
-        if (outcome == SyncApply.APPLIED) TranslationSyncLog.site(context, seriesUrl, chapterUrl, origin)
+        // A correction of ours that the merge kept is news to the sender:
+        // then the entry is ours, and its next pull brings it there.
+        if (outcome == SyncApply.APPLIED) {
+            TranslationSyncLog.site(context, seriesUrl, chapterUrl, origin.takeIf { !keptOurs })
+        }
         return outcome
     }
 

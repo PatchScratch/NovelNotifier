@@ -113,18 +113,22 @@ class TranslationSyncService(private val ctx: Context) {
         val incoming = TranslationSync.LockFile(c.optString("content"), c.optLong("at", System.currentTimeMillis()))
         // An empty file where this device has none is not a change to make.
         if (local == null && incoming.content.isBlank()) { skipped.put(reason(c, "empty")); return }
-        val (winner, loser) = TranslationSync.mergeLock(local, incoming)
-        var written = true
-        if (winner === incoming) {
-            written = XlateStack.write(ctx, seriesKey, name, winner.content, origin = caller)
-        }
+        val (winner, loser) = TranslationSync.mergeLock(local, incoming, TranslationSync.lockRule(name))
+        // The older file is never dropped: it is kept beside the winner,
+        // and written first — a death between the two loses nothing.
         loser?.let {
-            // The older file is never dropped: it stays beside the winner.
             val copy = XlateStack.conflictCopy(ctx, seriesKey, name, it.content, it.updatedAt)
             conflicts.put(
                 JSONObject().put("scope", scopeOf(seriesKey)).put("series", publicSeries(seriesKey))
                     .put("name", name).put("kept", copy.name)
             )
+        }
+        var written = true
+        if (winner !== local) {
+            // A line of ours the merge kept is news to the sender: then the
+            // entry is ours, and its next pull brings it there.
+            written = XlateStack.write(ctx, seriesKey, name, winner.content,
+                origin = caller.takeIf { TranslationSync.echoes(incoming, winner) })
         }
         if (written) applied.put("lock", applied.getInt("lock") + 1)
         else skipped.put(reason(c, "write failed"))

@@ -27,7 +27,7 @@ class NovelApplication : Application(), ImageLoaderFactory {
         }
         // Once per install, on its own: name what this device held before
         // the sync journal existed. Never on the main thread — it opens
-        // every stored book the app still tracks.
+        // every stored book it can put a series to.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { TranslationSyncLog.bootstrap(this@NovelApplication) }
         }

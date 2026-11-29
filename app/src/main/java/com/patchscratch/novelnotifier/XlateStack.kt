@@ -32,14 +32,18 @@ import java.io.File
  */
 object XlateStack {
 
-    const val PROMPT = "prompt.txt"
-    const val GLOSSARY = "glossary.txt"
-    const val VOICES = "voices.txt"
+    const val PROMPT = TranslationKeys.LOCK_PROMPT
+    const val GLOSSARY = TranslationKeys.LOCK_GLOSSARY
+    const val VOICES = TranslationKeys.LOCK_VOICES
 
     fun dir(context: Context): File = context.filesDir.resolve("xlate").apply { mkdirs() }
 
     fun seriesDir(context: Context, seriesUrl: String): File =
         dir(context).resolve(seriesUrl.hashCode().toUInt().toString()).apply { mkdirs() }
+
+    /** A layer's folder — the global one when [seriesKey] is blank. A look: nothing is created. */
+    private fun folder(context: Context, seriesKey: String): File =
+        if (seriesKey.isBlank()) dir(context) else dir(context).resolve(seriesKey.hashCode().toUInt().toString())
 
     data class LockFiles(val prompt: String, val glossary: String, val voices: String)
 
@@ -67,17 +71,36 @@ object XlateStack {
     }
 
     // --- the writes every caller goes through (Batch 4) ----------------------
-    // Lock files sync whole (newer wins, the loser kept as a conflict copy),
-    // so each write must land atomically, be skipped when it changes nothing,
-    // and be noted in the sync journal only when it did change something.
+    // Lock files sync by TranslationSync's rule — the prompt whole (newer
+    // wins, the loser kept as a conflict copy), the glossary and list-style
+    // voices line by line — so each write must land atomically, be skipped
+    // when it changes nothing, and be noted in the sync journal only when it
+    // did change something.
 
     /** Bumped by every write that changed a file — an open editor reloads on it. */
     var revision by mutableStateOf(0)
         private set
 
-    /** Where a lock file lives: the global layer when [seriesKey] is blank. */
-    fun file(context: Context, seriesKey: String, name: String): File =
-        (if (seriesKey.isBlank()) dir(context) else seriesDir(context, seriesKey)).resolve(name)
+    /**
+     * Where a lock file lives: the global layer when [seriesKey] is blank.
+     * Resolving one notes the series (SeriesNames) — a lock folder is named
+     * by a hash, and this is where its key is known.
+     */
+    fun file(context: Context, seriesKey: String, name: String): File {
+        if (seriesKey.isNotBlank()) SeriesNames.resolve(context, seriesKey)
+        return (if (seriesKey.isBlank()) dir(context) else seriesDir(context, seriesKey)).resolve(name)
+    }
+
+    /**
+     * Which of the three lock files [seriesKey] has. A look: nothing is
+     * created and the series is not noted — the sync bootstrap asks this of
+     * thousands of series.
+     */
+    fun lockFilesPresent(context: Context, seriesKey: String): List<String> {
+        val d = folder(context, seriesKey)
+        if (!d.isDirectory) return emptyList()
+        return listOf(PROMPT, GLOSSARY, VOICES).filter { d.resolve(it).isFile }
+    }
 
     /**
      * Write one lock file whole. False when the text is what the file already
@@ -139,9 +162,33 @@ object XlateStack {
         val base = name.substringBeforeLast('.', name)
         val ext = name.substringAfterLast('.', "txt")
         val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT).format(java.util.Date(at))
-        val f = file(context, seriesKey, "$base.conflict-$stamp.$ext")
-        f.writeText(content)
+        // Whole-or-nothing like every stored text, and never over an earlier
+        // loser of the same second.
+        var f = file(context, seriesKey, "$base.conflict-$stamp.$ext")
+        var n = 2
+        while (f.exists()) f = file(context, seriesKey, "$base.conflict-$stamp-${n++}.$ext")
+        TranslationEdits.writeTextAtomic(f, content)
+        // The editor lists the copies on this.
+        revision++
         return f
+    }
+
+    private val CONFLICT_NAME = Regex("""^(.+)\.conflict-\d{8}-\d{6}(-\d+)?(\.txt)$""")
+
+    /**
+     * The conflict copies sync left in a layer's folder — the global layer
+     * when [seriesKey] is blank — by name.
+     */
+    fun conflictCopies(context: Context, seriesKey: String): List<File> =
+        folder(context, seriesKey).listFiles().orEmpty()
+            .filter { it.isFile && CONFLICT_NAME.matches(it.name) }
+            .sortedBy { it.name }
+
+    /** Lock folders that none of [keys] names: what the sync bootstrap could not put a series to. */
+    fun unattributedLockDirs(context: Context, keys: Collection<String>): Int {
+        val hashes = keys.map { SeriesNameIndex.hashOf(it) }.toSet()
+        return dir(context).listFiles().orEmpty()
+            .count { it.isDirectory && it.name.isNotEmpty() && it.name.all { c -> c.isDigit() } && it.name !in hashes }
     }
 
     // --- refinement ----------------------------------------------------------------
