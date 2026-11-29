@@ -1940,13 +1940,7 @@ object LocalLibraryStore {
      */
     suspend fun chapterListR(context: Context, book: LocalBook): List<Pair<String, String>> {
         val pub = publicationOf(context, book) ?: return emptyList()
-        val toc = ReadiumEngine.toc(pub)
-        if (toc.isNotEmpty()) return toc
-        return pub.readingOrder.mapNotNull { link ->
-            val href = link.href.toString()
-            if (href.isBlank()) null
-            else (link.title?.takeIf { it.isNotBlank() } ?: href.substringAfterLast('/')) to href
-        }
+        return EpubServing.chapterList(pub)
     }
 
     suspend fun chapterTitlesR(context: Context, book: LocalBook): List<String> =
@@ -1955,28 +1949,14 @@ object LocalLibraryStore {
     suspend fun chapterTextR(context: Context, book: LocalBook, index: Int): LocalChapter? {
         val pub = publicationOf(context, book) ?: return null
         val list = chapterListR(context, book)
-        if (index !in list.indices) return null
-        val (chapterTitle, href) = list[index]
-        // Resolve the href to a spine resource when it's one (fragments
-        // ignored — a ToC entry anchors inside its document); read the
-        // document directly otherwise.
-        val bare = href.substringBefore("#")
-        val spineIndex = pub.readingOrder.indexOfFirst { it.href.toString() == bare }
-        val docHref: String
-        val doc: String = (
-            if (spineIndex >= 0) {
-                docHref = pub.readingOrder[spineIndex].href.toString()
-                ReadiumEngine.chapterBytes(pub, spineIndex)?.toString(Charsets.UTF_8)
-            } else {
-                docHref = bare
-                ReadiumEngine.bytesByHref(pub, bare)?.toString(Charsets.UTF_8)
-            }
-            ) ?: return null
-        val title = Regex("<title[^>]*>([^<]*)</title>").find(doc)
-            ?.groupValues?.get(1)?.trim().orEmpty()
-        val body = doc.substringAfter("<body", doc).substringAfter(">", doc)
-        val paras = extractParagraphs(doc)
-        val images = extractImagesR(pub, context, book, body, docHref, paras.size)
+        val chapterTitle = list.getOrNull(index)?.first ?: return null
+        // The serving itself is :shared's (EpubServing, Batch 6): the
+        // chapter's document, its title, paragraphs and illustrations.
+        val doc = EpubServing.chapterDocument(pub, list, index) ?: return null
+        val title = EpubServing.titleOf(doc.text)
+        val body = EpubServing.bodyOf(doc.text)
+        val paras = EpubServing.paragraphs(doc.text)
+        val images = extractImagesR(pub, context, book.id, body, doc.href, paras.size)
         val finalParas = if (paras.isEmpty() && images.isNotEmpty()) listOf("") else paras
         return LocalChapter(title.ifBlank { chapterTitle }, finalParas, images)
     }
@@ -2015,9 +1995,8 @@ object LocalLibraryStore {
             val doc = zip.getEntry(hrefs[index])
                 ?.let { zip.getInputStream(it).readBytes().toString(Charsets.UTF_8) }
                 ?: return@withZip null
-            val title = Regex("<title[^>]*>([^<]*)</title>").find(doc)
-                ?.groupValues?.get(1)?.trim().orEmpty()
-            val body = doc.substringAfter("<body", doc).substringAfter(">", doc)
+            val title = EpubServing.titleOf(doc)
+            val body = EpubServing.bodyOf(doc)
             val paras = extractParagraphs(doc)
             val images = extractImages(context, book, zip, body, hrefs[index], paras.size)
             val finalParas =
@@ -2025,115 +2004,59 @@ object LocalLibraryStore {
             LocalChapter(title, finalParas, images)
         }
 
-    /**
-     * Resolve an epub-internal href against the chapter/OPF base into a
-     * real zip entry path: chapter files sit in subfolders and reference
-     * "../images/x.jpg" / "./img/x.jpg" — a naive join produces paths the
-     * zip never contained, so illustrations silently vanished (Wayne,
-     * 2026-10-21: "images are still not showing in the reader").
-     */
-    internal fun zipPath(base: String, src: String): String {
-        val joined = if (base.isBlank()) src else "$base/$src"
-        val parts = ArrayDeque<String>()
-        joined.split("/").forEach { seg ->
-            when (seg) {
-                "", "." -> {}
-                ".." -> if (parts.isNotEmpty()) parts.removeLast()
-                else -> parts.addLast(seg)
-            }
-        }
-        return parts.joinToString("/")
-    }
+    /** EpubServing's — kept under the name the zip ladder and its tests use. */
+    internal fun zipPath(base: String, src: String): String = EpubServing.zipPath(base, src)
+
     /**
      * <img> and SVG-wrapped <image> elements in a chapter body → cached
-     * local files. The src resolves against the chapter's own directory
-     * via [zipPath] (../ and ./ segments normalized); bytes land in
-     * filesDir/local_lib_media/<bookId>/ so re-opening a chapter doesn't
-     * re-extract. Coil loads the returned file:// URLs directly.
+     * local files. Which images and where they anchor is EpubServing's; the
+     * bytes land in filesDir/local_lib_media/<bookId>/ so re-opening a
+     * chapter doesn't re-extract. Coil loads the returned file:// URLs
+     * directly. [zip] is the hand parser's fallback; the open Publication is
+     * the primary path.
      */
     private fun extractImages(
         context: Context, book: LocalBook, zip: ZipFile, body: String, chapterHref: String,
         paragraphCount: Int
-    ): List<Pair<Int, String>> {
-        val base = chapterHref.substringBeforeLast("/", "")
-        // Paragraph anchor = how many <p> opens precede the image, so art
-        // sits between the paragraphs it visually belongs to. Trailing art
-        // (after the last <p>) clamps onto the last paragraph — the render
-        // loop only walks existing indices and dropped it before.
-        val pOpens = Regex("<p\\b").findAll(body).map { it.range.first }.toList()
-        val lastIdx = maxOf(paragraphCount - 1, 0)
-        val out = mutableListOf<Pair<Int, String>>()
-        val imgTag = Regex("""<img[^>]+src="([^"]+)"|<image[^>]+(?:xlink:)?href="([^"]+)"""")
-        imgTag.findAll(body).forEach { m ->
-            val src = (m.groupValues[1].ifBlank { m.groupValues[2] }).substringBefore("?")
-            if (src.isBlank() || src.startsWith("http")) return@forEach
-            val full = zipPath(base, src)
-            val entry = zip.getEntry(full) ?: return@forEach
-            val ext = full.substringAfterLast('.', "jpg").lowercase()
-                .takeIf { it.length in 2..4 && it.all { c -> c.isLetterOrDigit() } } ?: "jpg"
-            val dir = File(context.filesDir, "local_lib_media/${book.id}").apply { mkdirs() }
-            val f = File(dir, "${full.hashCode()}.$ext")
-            if (!f.isFile || f.length() == 0L) {
-                runCatching { zip.getInputStream(entry).use { it.copyTo(f.outputStream()) } }
-            }
-            if (f.isFile && f.length() > 0) {
-                // Canonical three-slash file URI — File.toURI()'s single
-                // slash form is legal but some loaders balk.
-                out.add(minOf(pOpens.count { it < m.range.first }, lastIdx) to ("file://" + f.absolutePath))
-            }
+    ): List<Pair<Int, String>> =
+        EpubServing.illustrations(body, chapterHref, paragraphCount).mapNotNull { img ->
+            val entry = zip.getEntry(img.href) ?: return@mapNotNull null
+            val url = cacheIllustration(File(context.filesDir, "local_lib_media/${book.id}"), img) { out ->
+                zip.getInputStream(entry).use { it.copyTo(out) }
+            } ?: return@mapNotNull null
+            img.paragraph to url
         }
-        return out
-    }
 
-    /**
-     * Readium variant of [extractImages]: identical anchoring and caching,
-     * but bytes load through the OPEN Publication (in-memory after first
-     * read) instead of a zip handle.
-     */
+    /** The same through the OPEN Publication (in-memory after first read) instead of a zip handle. */
     private suspend fun extractImagesR(
         pub: org.readium.r2.shared.publication.Publication,
         context: Context,
-        book: LocalBook, body: String, chapterHref: String, paragraphCount: Int
-    ): List<Pair<Int, String>> {
-        val base = chapterHref.substringBeforeLast("/", "")
-        val pOpens = Regex("<p\\b").findAll(body).map { it.range.first }.toList()
-        val lastIdx = maxOf(paragraphCount - 1, 0)
-        val out = mutableListOf<Pair<Int, String>>()
-        val imgTag = Regex("""<img[^>]+src="([^"]+)"|<image[^>]+(?:xlink:)?href="([^"]+)"""")
-        imgTag.findAll(body).forEach { m ->
-            val src = (m.groupValues[1].ifBlank { m.groupValues[2] }).substringBefore("?")
-            if (src.isBlank() || src.startsWith("http")) return@forEach
-            val full = zipPath(base, src)
-            val bytes = ReadiumEngine.bytesByHref(pub, full) ?: return@forEach
-            val ext = full.substringAfterLast('.', "jpg").lowercase()
-                .takeIf { it.length in 2..4 && it.all { c -> c.isLetterOrDigit() } } ?: "jpg"
-            val dir = File(context.filesDir, "local_lib_media/${book.id}").apply { mkdirs() }
-            val f = File(dir, "${full.hashCode()}.$ext")
-            if (!f.isFile || f.length() == 0L) {
-                runCatching { f.writeBytes(bytes) }
-            }
-            if (f.isFile && f.length() > 0) {
-                out.add(minOf(pOpens.count { it < m.range.first }, lastIdx) to ("file://" + f.absolutePath))
-            }
+        bookId: String, body: String, chapterHref: String, paragraphCount: Int
+    ): List<Pair<Int, String>> =
+        EpubServing.illustrations(body, chapterHref, paragraphCount).mapNotNull { img ->
+            val bytes = ReadiumEngine.bytesByHref(pub, img.href) ?: return@mapNotNull null
+            val url = cacheIllustration(File(context.filesDir, "local_lib_media/$bookId"), img) {
+                it.write(bytes)
+            } ?: return@mapNotNull null
+            img.paragraph to url
         }
-        return out
+
+    /**
+     * An illustration's bytes in [dir], under the resolved href's hash,
+     * unless they are already there. The file:// URL once the file holds
+     * bytes — the canonical three-slash form, because File.toURI()'s single
+     * slash form is legal but some loaders balk.
+     */
+    private inline fun cacheIllustration(
+        dir: File, img: EpubServing.Illustration, write: (java.io.OutputStream) -> Unit
+    ): String? {
+        dir.mkdirs()
+        val f = File(dir, "${img.href.hashCode()}.${img.extension}")
+        if (!f.isFile || f.length() == 0L) runCatching { f.outputStream().use(write) }
+        return ("file://" + f.absolutePath).takeIf { f.isFile && f.length() > 0L }
     }
 
-    private fun extractParagraphs(html: String): List<String> {
-        fun cleanXml(raw: String): String = raw
-            .replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "")
-            .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-            .replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ").trim()
-        val body = html.substringAfter("<body", html).substringAfter(">", html)
-        var paras = Regex("<p[^>]*>([\\s\\S]*?)</p>").findAll(body)
-            .map { m -> cleanXml(m.groupValues[1]) }
-            .filter { it.isNotBlank() && it.length > 1 }.toList()
-        if (paras.isEmpty()) {
-            paras = cleanXml(body).split(Regex("\n\\s*\n|\\n"))
-                .map { it.trim() }.filter { it.isNotBlank() && it.length > 1 }
-        }
-        return paras
-    }
+    private fun extractParagraphs(html: String): List<String> = EpubServing.paragraphs(html)
 
     data class EpubParsed(
         val title: String, val author: String, val description: String,

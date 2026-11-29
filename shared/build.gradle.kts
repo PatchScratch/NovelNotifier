@@ -60,6 +60,13 @@ kotlin {
         jvmMain.dependencies {
             implementation("org.json:json:20240303")
             implementation("net.sf.kxml:kxml2:2.3.0")
+            // Readium's shared types for EpubServing: the JVM port on the
+            // desktop, where Android takes the official artifact below.
+            implementation("org.readium.kotlin-toolkit:readium-shared:3.4.0-jvm1")
+        }
+        getByName("androidMain").dependencies {
+            // The same Readium types, from the artifact :app already resolves.
+            implementation("org.readium.kotlin-toolkit:readium-shared:3.4.0")
         }
         // Tests run on the desktop target only (Android host tests stay off —
         // the plugin default): it is the stricter environment, with real
@@ -67,6 +74,11 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.junit)
+        }
+        // EpubServing's tests open real EPUBs through the port, as the
+        // desktop will.
+        getByName("jvmTest").dependencies {
+            implementation("org.readium.kotlin-toolkit:readium-streamer:3.4.0-jvm1")
         }
     }
 }
