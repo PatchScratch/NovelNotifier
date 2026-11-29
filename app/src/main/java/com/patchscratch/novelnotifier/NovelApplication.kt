@@ -16,6 +16,11 @@ class NovelApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         DebugLog.init(this)
         DebugLog.log("APP", "process start")
+        // Library-book translations live in :shared, which knows nothing of
+        // the sync journal: this is where each of their writes is told of it.
+        TranslationSidecar.onChange = { book, chapter, origin ->
+            TranslationSyncLog.library(this, book, chapter, origin)
+        }
         // Desktop companion server: the toggle's pref survives reboots and
         // reinstalls, but the SERVICE does not — revive it whenever the app
         // process comes up (app launch = foreground, so the FGS start is

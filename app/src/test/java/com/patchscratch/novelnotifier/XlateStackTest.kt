@@ -2,6 +2,7 @@ package com.patchscratch.novelnotifier
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -39,6 +40,20 @@ class XlateStackTest {
         assertEquals("アナベル = Anabel\nヨハン = Johanna", f.readText().trim())
         XlateStack.appendDeduped(f, listOf("ヨハン = Johanna"))
         assertEquals("アナベル = Anabel\nヨハン = Johanna", f.readText().trim())
+    }
+
+    @Test
+    fun write_isWholeAndSkipsWhatIsAlreadyThere() {
+        val f = Files.createTempDirectory("xw").toFile().resolve("prompt.txt")
+        assertTrue(XlateStack.write(f, "persona"))
+        // the same text is not a change: nothing to journal, nothing to bump
+        assertFalse(XlateStack.write(f, "persona"))
+        assertTrue(XlateStack.write(f, "persona two"))
+        assertEquals("persona two", f.readText())
+        // atomic: the temp file is gone afterwards
+        assertEquals(listOf("prompt.txt"), f.parentFile!!.list()!!.toList())
+        assertEquals(2, XlateStack.appendDeduped(f, listOf("a", "b")))
+        assertEquals(0, XlateStack.appendDeduped(f, listOf("a")))
     }
 
     @Test

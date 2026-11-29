@@ -992,8 +992,12 @@ ${doc.translationMeta?.let { m -> """<script type="application/json" id="nn-tran
         seriesUrl: String,
         chapterUrl: String,
         paragraphs: List<String>
-    ): Boolean = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
-        doc.withMerged(TranslationEdits.merge(doc.translation, doc.translationMeta, paragraphs, System.currentTimeMillis()))
+    ): Boolean {
+        val ok = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
+            doc.withMerged(TranslationEdits.merge(doc.translation, doc.translationMeta, paragraphs, System.currentTimeMillis()))
+        }
+        if (ok) TranslationSyncLog.site(context, seriesUrl, chapterUrl)
+        return ok
     }
 
     /**
@@ -1007,10 +1011,14 @@ ${doc.translationMeta?.let { m -> """<script type="application/json" id="nn-tran
         chapterUrl: String,
         index: Int,
         text: String
-    ): Boolean = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
-        val p = doc.translation
-        if (p == null || index !in p.indices) doc
-        else doc.withMerged(TranslationEdits.withEdit(p, doc.translationMeta, index, text, System.currentTimeMillis()))
+    ): Boolean {
+        val ok = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
+            val p = doc.translation
+            if (p == null || index !in p.indices) doc
+            else doc.withMerged(TranslationEdits.withEdit(p, doc.translationMeta, index, text, System.currentTimeMillis()))
+        }
+        if (ok) TranslationSyncLog.site(context, seriesUrl, chapterUrl)
+        return ok
     }
 
     /**
@@ -1023,10 +1031,14 @@ ${doc.translationMeta?.let { m -> """<script type="application/json" id="nn-tran
         seriesUrl: String,
         chapterUrl: String,
         index: Int
-    ): Boolean = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
-        val p = doc.translation
-        if (p == null || index !in p.indices) doc
-        else doc.withMerged(TranslationEdits.withoutEdit(p, doc.translationMeta, index))
+    ): Boolean {
+        val ok = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
+            val p = doc.translation
+            if (p == null || index !in p.indices) doc
+            else doc.withMerged(TranslationEdits.withoutEdit(p, doc.translationMeta, index))
+        }
+        if (ok) TranslationSyncLog.site(context, seriesUrl, chapterUrl)
+        return ok
     }
 
     /** The stored translation of a chapter and its edit markers; null when it has none. */
@@ -1048,23 +1060,32 @@ ${doc.translationMeta?.let { m -> """<script type="application/json" id="nn-tran
      * (Batch 4). The rule is TranslationSync's: a hand correction is never
      * overwritten unless the other device lifted its mark later, and a
      * conflict's loser stays on record. Runs under the store lock like every
-     * translation write.
+     * translation write; a chapter that is not stored here is reported, not
+     * kept. [origin] — the peer whose change this is — goes to the journal,
+     * so that peer is never handed its own work back.
      */
     fun applySyncedTranslation(
         context: Context,
-        seriesTitle: String,
         seriesUrl: String,
         chapterUrl: String,
-        incoming: TranslationSync.Chapter
+        incoming: TranslationSync.Chapter,
+        origin: String? = null
     ): SyncApply {
-        var outcome = SyncApply.NOT_STORED
-        val found = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
+        // The book's own title is what every rewrite keeps on its title page.
+        val book = (bookFiles(context, seriesUrl) + listOfNotNull(
+            legacyBookFile(context, seriesUrl).takeIf { it.exists() }
+        )).firstOrNull { f -> readAllChapterDocs(f).any { it.url == chapterUrl } }
+            ?: return SyncApply.NOT_STORED
+        val title = readBookMeta(book)?.title ?: seriesUrl
+        var outcome = SyncApply.UNCHANGED
+        rewriteChapter(context, title, seriesUrl, chapterUrl) { doc ->
             val local = doc.syncChapter()
             val merged = TranslationSync.mergeChapter(local, incoming)
             outcome = if (merged === local) SyncApply.UNCHANGED else SyncApply.APPLIED
             if (merged === local) doc else doc.withMerged(TranslationEdits.Merged(merged.paragraphs, merged.meta))
         }
-        return if (found) outcome else SyncApply.NOT_STORED
+        if (outcome == SyncApply.APPLIED) TranslationSyncLog.site(context, seriesUrl, chapterUrl, origin)
+        return outcome
     }
 
     /**

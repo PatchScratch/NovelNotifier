@@ -23,6 +23,13 @@ object TranslationSidecar {
     private val lock = Any()
     private const val META_SUFFIX = ":meta"
 
+    /**
+     * Told after every write that changed a chapter — putMerged, edit,
+     * clearEdit, applySynced, a restore. The app feeds the sync journal
+     * from it; null until one is installed. Runs under the store lock.
+     */
+    @Volatile var onChange: ((bookId: String, chapterIndex: Int, origin: String?) -> Unit)? = null
+
     fun file(dir: File, bookId: String): File = File(dir, "$bookId.json")
 
     fun get(dir: File, bookId: String, chapterIndex: Int): List<String>? = synchronized(lock) {
@@ -44,7 +51,7 @@ object TranslationSidecar {
             val merged = TranslationEdits.merge(
                 paragraphs(root, chapterIndex), metaOf(root, chapterIndex), fresh, System.currentTimeMillis()
             )
-            write(f, root, chapterIndex, merged)
+            write(f, bookId, root, chapterIndex, merged)
             merged
         }
 
@@ -52,20 +59,21 @@ object TranslationSidecar {
      * Fold another device's translation of one chapter into this book's
      * sidecar (Batch 4; the rule is TranslationSync.mergeChapter). A chapter
      * this device never translated is taken as it comes. False when nothing
-     * changed.
+     * changed. [origin] — the peer whose change this is — is passed on.
      */
-    fun applySynced(dir: File, bookId: String, chapterIndex: Int, incoming: TranslationSync.Chapter): Boolean =
-        synchronized(lock) {
-            val f = file(dir, bookId)
-            val root = read(f) ?: JSONObject()
-            val local = paragraphs(root, chapterIndex)?.let {
-                TranslationSync.Chapter(it, metaOf(root, chapterIndex) ?: TranslationEdits.Meta(emptyList(), emptyList()))
-            }
-            val merged = TranslationSync.mergeChapter(local, incoming)
-            if (merged === local) return@synchronized false
-            write(f, root, chapterIndex, TranslationEdits.Merged(merged.paragraphs, merged.meta))
-            true
+    fun applySynced(
+        dir: File, bookId: String, chapterIndex: Int, incoming: TranslationSync.Chapter, origin: String? = null
+    ): Boolean = synchronized(lock) {
+        val f = file(dir, bookId)
+        val root = read(f) ?: JSONObject()
+        val local = paragraphs(root, chapterIndex)?.let {
+            TranslationSync.Chapter(it, metaOf(root, chapterIndex) ?: TranslationEdits.Meta(emptyList(), emptyList()))
         }
+        val merged = TranslationSync.mergeChapter(local, incoming)
+        if (merged === local) return@synchronized false
+        write(f, bookId, root, chapterIndex, TranslationEdits.Merged(merged.paragraphs, merged.meta), origin)
+        true
+    }
 
     /** Correct one paragraph by hand. Null when the chapter has no translation to edit. */
     fun edit(
@@ -114,7 +122,7 @@ object TranslationSidecar {
             val take = mine == null ||
                 (metaOf(root, index)?.anyEdited != true && incomingMeta?.anyEdited == true)
             if (!take) continue
-            write(f, root, index, TranslationEdits.Merged(incomingParagraphs, incomingMeta ?: TranslationEdits.Meta(emptyList(), emptyList())))
+            write(f, bookId, root, index, TranslationEdits.Merged(incomingParagraphs, incomingMeta ?: TranslationEdits.Meta(emptyList(), emptyList())))
             written++
         }
         return written
@@ -130,7 +138,7 @@ object TranslationSidecar {
         val root = read(f) ?: return null
         val previous = paragraphs(root, chapterIndex) ?: return null
         val merged = transform(previous, metaOf(root, chapterIndex))
-        write(f, root, chapterIndex, merged)
+        write(f, bookId, root, chapterIndex, merged)
         return merged.paragraphs
     }
 
@@ -147,7 +155,7 @@ object TranslationSidecar {
     private fun metaOf(root: JSONObject?, chapterIndex: Int): TranslationEdits.Meta? =
         root?.optJSONObject(chapterIndex.toString() + META_SUFFIX)?.let { TranslationEdits.metaFromJsonObject(it) }
 
-    private fun write(f: File, root: JSONObject, chapterIndex: Int, merged: TranslationEdits.Merged) {
+    private fun write(f: File, bookId: String, root: JSONObject, chapterIndex: Int, merged: TranslationEdits.Merged, origin: String? = null) {
         root.put(chapterIndex.toString(), JSONArray(merged.paragraphs))
         // The ":meta" companion stays while anything is on record — a dated
         // lift must survive too, or another device's old edit comes back.
@@ -157,5 +165,6 @@ object TranslationSidecar {
             root.remove(chapterIndex.toString() + META_SUFFIX)
         }
         TranslationEdits.writeTextAtomic(f, root.toString())
+        onChange?.invoke(bookId, chapterIndex, origin)
     }
 }

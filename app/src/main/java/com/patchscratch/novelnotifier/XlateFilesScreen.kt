@@ -45,16 +45,16 @@ fun XlateFilesScreen(
     var sVoices by remember { mutableStateOf(series?.let { XlateStack.read(it.resolve(XlateStack.VOICES)) } ?: "") }
 
     fun saveGlobal() {
-        XlateStack.write(global.resolve(XlateStack.PROMPT), gPrompt)
-        XlateStack.write(global.resolve(XlateStack.GLOSSARY), gGlossary)
-        XlateStack.write(global.resolve(XlateStack.VOICES), gVoices)
+        XlateStack.write(context, "", XlateStack.PROMPT, gPrompt)
+        XlateStack.write(context, "", XlateStack.GLOSSARY, gGlossary)
+        XlateStack.write(context, "", XlateStack.VOICES, gVoices)
     }
 
     fun saveSeries() {
-        val s = series ?: return
-        XlateStack.write(s.resolve(XlateStack.PROMPT), sPrompt)
-        XlateStack.write(s.resolve(XlateStack.GLOSSARY), sGlossary)
-        XlateStack.write(s.resolve(XlateStack.VOICES), sVoices)
+        if (seriesKey.isBlank()) return
+        XlateStack.write(context, seriesKey, XlateStack.PROMPT, sPrompt)
+        XlateStack.write(context, seriesKey, XlateStack.GLOSSARY, sGlossary)
+        XlateStack.write(context, seriesKey, XlateStack.VOICES, sVoices)
     }
 
     Column(modifier = Modifier.fillMaxSize().screenInsets().verticalScroll(rememberScrollState())) {

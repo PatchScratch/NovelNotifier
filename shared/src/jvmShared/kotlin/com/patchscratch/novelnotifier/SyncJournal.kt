@@ -131,8 +131,12 @@ class SyncJournal(
             else -> v.toString()
         }
 
+        /**
+         * A key object. A null value leaves its field out — never
+         * JSONObject.NULL, which Android's org.json reads back as "null".
+         */
         fun key(vararg pairs: Pair<String, Any?>): JSONObject = JSONObject().apply {
-            pairs.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) }
+            pairs.forEach { (k, v) -> if (v != null) put(k, v) }
         }
     }
 }

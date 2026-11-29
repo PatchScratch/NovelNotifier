@@ -85,6 +85,30 @@ class TranslationSidecarTest {
     }
 
     @Test
+    fun everyWriteReportsTheChapterAndWhoseChangeItWas() = withDir { dir ->
+        val heard = mutableListOf<Triple<String, Int, String?>>()
+        val before = TranslationSidecar.onChange
+        TranslationSidecar.onChange = { book, chapter, origin -> heard.add(Triple(book, chapter, origin)) }
+        try {
+            TranslationSidecar.putMerged(dir, "b1", 0, listOf("a", "b"))
+            TranslationSidecar.edit(dir, "b1", 0, 1, "MY b")
+            TranslationSidecar.clearEdit(dir, "b1", 0, 1)
+            assertEquals(listOf(0, 0, 0), heard.map { it.second })
+            assertTrue(heard.all { it.first == "b1" && it.third == null })
+            heard.clear()
+            // a peer's change carries the peer's name, so its own pull skips it
+            // (dated after ours, or the merge would rightly keep ours)
+            val theirs = TranslationSync.Chapter(
+                listOf("x", "y"), TranslationEdits.Meta(emptyList(), emptyList(), updatedAt = System.currentTimeMillis() + 60_000L)
+            )
+            TranslationSidecar.applySynced(dir, "b1", 0, theirs, origin = "peer-1")
+            assertEquals(listOf(Triple("b1", 0, "peer-1")), heard)
+        } finally {
+            TranslationSidecar.onChange = before
+        }
+    }
+
+    @Test
     fun editingATranslationThatDoesNotExistChangesNothing() = withDir { dir ->
         assertNull(TranslationSidecar.edit(dir, "b1", 0, 0, "x"))
         assertNull(TranslationSidecar.clearEdit(dir, "b1", 0, 0))

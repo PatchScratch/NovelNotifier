@@ -149,4 +149,13 @@ class SyncJournalTest {
         assertEquals(1, j.since(0L).entries.size)
         assertTrue(f.isFile)
     }
+
+    @Test
+    fun anAbsentFieldIsLeftOutNotWrittenAsNull() = journal { j, _ ->
+        // the global lock layer has no series: the field is absent, and reads back empty
+        j.append("me", "lock", SyncJournal.key("series" to null, "name" to "glossary.txt"))
+        val key = j.since(0L).entries[0].key
+        assertFalse(key.has("series"))
+        assertEquals("", key.optString("series"))
+    }
 }

@@ -1,6 +1,9 @@
 package com.patchscratch.novelnotifier
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -63,24 +66,82 @@ object XlateStack {
         DebugLog.log("XLATE", "lock file read failed '${f.name}'", e); ""
     }
 
-    fun write(f: File, text: String) {
-        try {
-            f.parentFile?.mkdirs()
-            f.writeText(text)
+    // --- the writes every caller goes through (Batch 4) ----------------------
+    // Lock files sync whole (newer wins, the loser kept as a conflict copy),
+    // so each write must land atomically, be skipped when it changes nothing,
+    // and be noted in the sync journal only when it did change something.
+
+    /** Bumped by every write that changed a file — an open editor reloads on it. */
+    var revision by mutableStateOf(0)
+        private set
+
+    /** Where a lock file lives: the global layer when [seriesKey] is blank. */
+    fun file(context: Context, seriesKey: String, name: String): File =
+        (if (seriesKey.isBlank()) dir(context) else seriesDir(context, seriesKey)).resolve(name)
+
+    /**
+     * Write one lock file whole. False when the text is what the file already
+     * holds or the write failed. [origin] is the peer whose change this is,
+     * for a sync — it goes to the journal so that peer skips its own work.
+     */
+    fun write(context: Context, seriesKey: String, name: String, text: String, origin: String? = null): Boolean {
+        val changed = try {
+            write(file(context, seriesKey, name), text)
         } catch (e: Exception) {
-            DebugLog.log("XLATE", "lock file write failed '${f.name}'", e)
+            DebugLog.log("XLATE", "lock file write failed '$name'", e)
+            return false
+        }
+        if (changed) {
+            revision++
+            TranslationSyncLog.lock(context, seriesKey, name, origin)
+        }
+        return changed
+    }
+
+    /** Append [lines] to a lock file, skipping lines already present anywhere in it. */
+    fun appendDeduped(context: Context, seriesKey: String, name: String, lines: List<String>) {
+        val added = try {
+            appendDeduped(file(context, seriesKey, name), lines)
+        } catch (e: Exception) {
+            DebugLog.log("XLATE", "lock file append failed '$name'", e)
+            return
+        }
+        if (added > 0) {
+            revision++
+            TranslationSyncLog.lock(context, seriesKey, name)
+            DebugLog.log("XLATE", "lock ${file(context, seriesKey, name).parentFile?.name}/$name +$added lines")
         }
     }
 
-    /** Append [lines] to [f], skipping lines already present anywhere in it. */
-    fun appendDeduped(f: File, lines: List<String>) {
-        if (lines.isEmpty()) return
-        val existing = read(f).split('\n').map { it.trim() }.filter { it.isNotBlank() }.toSet()
-        val fresh = lines.map { it.trim() }.filter { it.isNotBlank() && it !in existing }
-        if (fresh.isEmpty()) return
+    // --- pure file level -------------------------------------------------------
+
+    /** Atomic; false when the file already holds exactly [text]. */
+    fun write(f: File, text: String): Boolean {
+        if (read(f) == text.trim()) return false
+        f.parentFile?.mkdirs()
+        TranslationEdits.writeTextAtomic(f, text)
+        return true
+    }
+
+    /** Returns how many lines were new. */
+    fun appendDeduped(f: File, lines: List<String>): Int {
+        if (lines.isEmpty()) return 0
         val base = read(f)
+        val existing = base.split('\n').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val fresh = lines.map { it.trim() }.filter { it.isNotBlank() && it !in existing }
+        if (fresh.isEmpty()) return 0
         write(f, if (base.isBlank()) fresh.joinToString("\n") else base + "\n" + fresh.joinToString("\n"))
-        DebugLog.log("XLATE", "lock ${f.parentFile?.name}/${f.name} +${fresh.size} lines")
+        return fresh.size
+    }
+
+    /** The loser of a lock-file conflict, kept beside the winner (sync never deletes). */
+    fun conflictCopy(context: Context, seriesKey: String, name: String, content: String, at: Long): File {
+        val base = name.substringBeforeLast('.', name)
+        val ext = name.substringAfterLast('.', "txt")
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT).format(java.util.Date(at))
+        val f = file(context, seriesKey, "$base.conflict-$stamp.$ext")
+        f.writeText(content)
+        return f
     }
 
     // --- refinement ----------------------------------------------------------------
@@ -166,8 +227,8 @@ object XlateStack {
             DebugLog.log("XLATE", "refine request failed", e); return@withContext false
         }
         val parsed = parseRefineReply(content) ?: return@withContext false
-        appendDeduped(s.resolve(GLOSSARY), parsed.first)
-        appendDeduped(s.resolve(VOICES), parsed.second)
+        appendDeduped(context, seriesUrl, GLOSSARY, parsed.first)
+        appendDeduped(context, seriesUrl, VOICES, parsed.second)
         true
     }
 }
