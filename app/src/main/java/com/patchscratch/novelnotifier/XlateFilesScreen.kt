@@ -10,11 +10,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,8 +27,12 @@ import androidx.compose.foundation.verticalScroll
  * (filesDir/xlate/…/prompt.txt, glossary.txt, voices.txt). Opened for one
  * series — from the reader, or from a series page (Route.XlateFiles names
  * the series, so this never shows a stale reader target). A blank key
- * edits the global layer only. Saves are immediate file writes, so the
- * next chapter translation picks them up.
+ * edits the global layer only.
+ *
+ * Every change saves its own file, whole and at once (Batch 4): typing in
+ * the prompt no longer rewrites a glossary that a sync or the auto-refine
+ * has just extended. When something else writes a file while this screen is
+ * open, its field reloads — unless the user is typing in it.
  */
 @Composable
 fun XlateFilesScreen(
@@ -34,32 +41,12 @@ fun XlateFilesScreen(
     seriesTitle: String,
     onBack: () -> Unit
 ) {
-    val global = XlateStack.dir(context)
-    val series = if (seriesKey.isBlank()) null else XlateStack.seriesDir(context, seriesKey)
-
-    var gPrompt by remember { mutableStateOf(XlateStack.read(global.resolve(XlateStack.PROMPT))) }
-    var gGlossary by remember { mutableStateOf(XlateStack.read(global.resolve(XlateStack.GLOSSARY))) }
-    var gVoices by remember { mutableStateOf(XlateStack.read(global.resolve(XlateStack.VOICES))) }
-    var sPrompt by remember { mutableStateOf(series?.let { XlateStack.read(it.resolve(XlateStack.PROMPT)) } ?: "") }
-    var sGlossary by remember { mutableStateOf(series?.let { XlateStack.read(it.resolve(XlateStack.GLOSSARY)) } ?: "") }
-    var sVoices by remember { mutableStateOf(series?.let { XlateStack.read(it.resolve(XlateStack.VOICES)) } ?: "") }
-
-    fun saveGlobal() {
-        XlateStack.write(context, "", XlateStack.PROMPT, gPrompt)
-        XlateStack.write(context, "", XlateStack.GLOSSARY, gGlossary)
-        XlateStack.write(context, "", XlateStack.VOICES, gVoices)
-    }
-
-    fun saveSeries() {
-        if (seriesKey.isBlank()) return
-        XlateStack.write(context, seriesKey, XlateStack.PROMPT, sPrompt)
-        XlateStack.write(context, seriesKey, XlateStack.GLOSSARY, sGlossary)
-        XlateStack.write(context, seriesKey, XlateStack.VOICES, sVoices)
-    }
+    val hasSeries = seriesKey.isNotBlank()
 
     Column(modifier = Modifier.fillMaxSize().screenInsets().verticalScroll(rememberScrollState())) {
         Row {
-            TextButton(onClick = { saveGlobal(); saveSeries(); onBack() }) {
+            // Everything is already saved; this only leaves.
+            TextButton(onClick = onBack) {
                 Text("‹ " + t("Save & back", "保存して戻る"))
             }
         }
@@ -75,30 +62,52 @@ fun XlateFilesScreen(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         )
-        LockField(t("prompt.txt — translator style", "prompt.txt — 翻訳スタイル"), gPrompt, { gPrompt = it; saveGlobal() })
-        LockField(t("glossary.txt — names & terms", "glossary.txt — 人名・用語"), gGlossary, { gGlossary = it; saveGlobal() })
-        LockField(t("voices.txt — character voices", "voices.txt — キャラの声"), gVoices, { gVoices = it; saveGlobal() })
+        LockField(context, "", XlateStack.PROMPT, t("prompt.txt — translator style", "prompt.txt — 翻訳スタイル"))
+        LockField(context, "", XlateStack.GLOSSARY, t("glossary.txt — names & terms", "glossary.txt — 人名・用語"))
+        LockField(context, "", XlateStack.VOICES, t("voices.txt — character voices", "voices.txt — キャラの声"))
 
-        if (series != null) {
+        if (hasSeries) {
             Text(
                 t("This series", "このシリーズ") + " — " + seriesTitle.take(40),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
-            LockField(t("prompt.txt (replaces global)", "prompt.txt（全体を置換）"), sPrompt, { sPrompt = it; saveSeries() })
-            LockField(t("glossary.txt (appends)", "glossary.txt（追記）"), sGlossary, { sGlossary = it; saveSeries() })
-            LockField(t("voices.txt (appends)", "voices.txt（追記）"), sVoices, { sVoices = it; saveSeries() })
+            LockField(context, seriesKey, XlateStack.PROMPT, t("prompt.txt (replaces global)", "prompt.txt（全体を置換）"))
+            LockField(context, seriesKey, XlateStack.GLOSSARY, t("glossary.txt (appends)", "glossary.txt（追記）"))
+            LockField(context, seriesKey, XlateStack.VOICES, t("voices.txt (appends)", "voices.txt（追記）"))
         }
     }
 }
 
+/**
+ * One lock file as a field. Each change writes that file and nothing else;
+ * a write from elsewhere reloads it, unless it has focus (the user's own
+ * typing must never be pulled out from under them).
+ */
 @Composable
-private fun LockField(label: String, value: String, onChange: (String) -> Unit) {
+private fun LockField(context: android.content.Context, seriesKey: String, name: String, label: String) {
+    val file = XlateStack.file(context, seriesKey, name)
+    var text by remember(file) { mutableStateOf(XlateStack.read(file)) }
+    var focused by remember { mutableStateOf(false) }
+    var seen by remember { mutableIntStateOf(XlateStack.revision) }
+
+    LaunchedEffect(XlateStack.revision) {
+        val revision = XlateStack.revision
+        if (revision != seen) {
+            seen = revision
+            if (!focused) text = XlateStack.read(file)
+        }
+    }
+
     OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
+        value = text,
+        onValueChange = {
+            text = it
+            XlateStack.write(context, seriesKey, name, it)
+        },
         label = { Text(label) },
         minLines = 2,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .onFocusChanged { focused = it.isFocused }
     )
 }
