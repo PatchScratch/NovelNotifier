@@ -94,3 +94,11 @@ afterwards.
 
   - Scaling an opaque image with bilinear `drawImage` leaves no dark fringe at the edges, at 1000 → 300 or 1000 → 333. (AWT is known for that fringe; it did not show.)
   - `ImageIO.write(image, "jpeg", …)` returns false for an image that has an alpha channel. Android's `compress(JPEG)` dropped the alpha itself. So a caller that wants JPEG must drop the alpha first, and `scaleToFit` does not add one to an image that had none.
+
+- **Step 8, Android's ICU to `java.text`:** `IcuTextTokenizer` uses `java.text.BreakIterator` with the publication's language. Those are the JDK's rules, not ICU's, so tokens can differ for some languages; The port keeps the class name, so code written against Readium's API does not change.. `NaiveTextTokenizer` is the same iterator with the default locale, and `DefaultTextContentTokenizer` always picks the first: the Android-version check is gone.
+
+  `IcuAlgorithm` (`StringSearchService`) is the one class **re-implemented** rather than re-mapped. The JDK has no collation-based substring search, so both strings are folded — decomposed, combining marks dropped, lower-cased, each as the options allow — the folded query is looked up, and an index map turns a hit back into a range of the original text. Whole-word matches are checked against a word `BreakIterator`. This also lifts the FIXME Android had: a case-sensitive search works without diacritic sensitivity.
+
+  `com.ibm.icu:icu4j` (about 14 MB) would give Android's exact rules with an import swap, if search parity ever matters. NovelNotifier uses neither the search nor the tokenizer today.
+
+  **`:shared` compiles. 1,271 errors in 63 files become 0.**

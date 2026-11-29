@@ -6,12 +6,8 @@
 
 package org.readium.r2.shared.publication.services.search
 
-import android.icu.text.BreakIterator
-import android.icu.text.Collator
-import android.icu.text.RuleBasedCollator
-import android.icu.text.StringSearch
-import android.os.Build
-import androidx.annotation.RequiresApi
+import java.text.BreakIterator
+import java.text.Normalizer
 import java.text.StringCharacterIterator
 import java.util.*
 import kotlinx.coroutines.CancellationException
@@ -65,8 +61,7 @@ public class StringSearchService(
                     services = context.services,
                     language = context.manifest.metadata.languages.firstOrNull(),
                     snippetLength = snippetLength,
-                    searchAlgorithm = searchAlgorithm
-                        ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) IcuAlgorithm() else NaiveAlgorithm(),
+                    searchAlgorithm = searchAlgorithm ?: IcuAlgorithm(),
                     extractorFactory = extractorFactory
                 )
             }
@@ -250,10 +245,13 @@ public class StringSearchService(
     }
 
     /**
-     * Implementation of a search [Algorithm] using ICU components to perform the actual search
-     * while taking into account languages specificities.
+     * Implementation of a search [Algorithm] taking into account languages specificities: case
+     * and diacritics are ignored unless asked for, and matches can be limited to whole words.
+     *
+     * On Android this used ICU's `StringSearch`. The JDK has no collation-based search, so
+     * here both strings are folded — decomposed, stripped of combining marks and lower-cased,
+     * as the options allow — and the folded query is looked up in the folded text.
      */
-    @RequiresApi(Build.VERSION_CODES.N)
     public class IcuAlgorithm : Algorithm {
 
         override val options: Options = Options(
@@ -268,55 +266,48 @@ public class StringSearchService(
             text: String,
             locale: Locale,
         ): List<IntRange> {
-            val ranges = mutableListOf<IntRange>()
-            val iter = createStringSearch(query, options, text, locale)
-            var start = iter.first()
-            while (start != android.icu.text.SearchIterator.DONE) {
-                ranges.add(start until (start + iter.matchLength))
-                start = iter.next()
-            }
-            return ranges
-        }
-
-        private fun createStringSearch(
-            query: String,
-            options: Options,
-            text: String,
-            locale: Locale,
-        ): StringSearch {
             val caseSensitive = options.caseSensitive ?: false
-            var diacriticSensitive = options.diacriticSensitive ?: false
+            val diacriticSensitive = options.diacriticSensitive ?: false
             val wholeWord = options.wholeWord ?: false
 
-            // Because of an issue (see FIXME below), we can't have case sensitivity without also
-            // enabling diacritic sensitivity.
-            diacriticSensitive = diacriticSensitive || caseSensitive
+            val fold = Fold(
+                ignoreCase = !caseSensitive,
+                ignoreDiacritics = !diacriticSensitive,
+                locale = locale
+            )
+            val foldedQuery = fold(query)
+            if (foldedQuery.isEmpty()) return emptyList()
 
-            // http://userguide.icu-project.org/collation/customization
-            // ignore diacritics and case = primary strength
-            // ignore diacritics = primary strength + caseLevel on
-            // ignore case = secondary strength
-            val collator = Collator.getInstance(locale) as RuleBasedCollator
-            if (!diacriticSensitive) {
-                collator.strength = Collator.PRIMARY
-                // if (caseSensitive) {
-                // FIXME: This doesn't seem to work despite the documentation indicating:
-                // > To ignore accents but take cases into account, set strength to primary and case level to on.
-                // > http://userguide.icu-project.org/collation/customization
-                // collator.isCaseLevel = true
-                // }
-            } else if (!caseSensitive) {
-                collator.strength = Collator.SECONDARY
+            // The folded text, with the index in [text] of each of its characters.
+            val foldedText = StringBuilder(text.length)
+            val origins = ArrayList<Int>(text.length + 1)
+            var index = 0
+            while (index < text.length) {
+                // Folding works on whole characters, so a surrogate pair is never split.
+                val charCount = Character.charCount(text.codePointAt(index))
+                val piece = fold(text.substring(index, index + charCount))
+                foldedText.append(piece)
+                repeat(piece.length) { origins.add(index) }
+                index += charCount
             }
+            origins.add(text.length)
 
-            val breakIterator: BreakIterator? =
-                if (wholeWord) {
-                    BreakIterator.getWordInstance()
-                } else {
-                    null
+            val ranges = mutableListOf<IntRange>()
+            var foldedIndex = foldedText.indexOf(foldedQuery)
+            while (foldedIndex >= 0) {
+                val start = origins[foldedIndex]
+                // One past the last character of the match, and of the combining marks that follow it.
+                var end = origins[foldedIndex + foldedQuery.length]
+                while (end < text.length && Character.getType(text[end]).toByte() == Character.NON_SPACING_MARK) {
+                    end++
                 }
-
-            return StringSearch(query, StringCharacterIterator(text), collator, breakIterator)
+                val range = start until end
+                if (!wholeWord || text.isAtWordBoundaries(range)) {
+                    ranges.add(range)
+                }
+                foldedIndex = foldedText.indexOf(foldedQuery, foldedIndex + 1)
+            }
+            return ranges
         }
     }
 
@@ -360,4 +351,36 @@ private fun Link.titleMatching(targetHref: Url): String? {
         return title
     }
     return children.titleMatching(targetHref)
+}
+
+/**
+ * How [IcuAlgorithm] folds a string before comparing it with another one.
+ */
+private class Fold(
+    private val ignoreCase: Boolean,
+    private val ignoreDiacritics: Boolean,
+    private val locale: Locale,
+) {
+    operator fun invoke(s: String): String {
+        var folded = s
+        if (ignoreDiacritics) {
+            // Decomposes `é` into `e` and a combining acute accent, then drops the accents.
+            folded = Normalizer.normalize(folded, Normalizer.Form.NFD)
+                .filter {
+                    val type = Character.getType(it).toByte()
+                    type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK
+                }
+        }
+        if (ignoreCase) {
+            folded = folded.lowercase(locale)
+        }
+        return folded
+    }
+}
+
+/** Returns whether a match at [range] starts and ends on a word boundary. */
+private fun String.isAtWordBoundaries(range: IntRange): Boolean {
+    val iterator = BreakIterator.getWordInstance()
+    iterator.setText(this)
+    return iterator.isBoundary(range.first) && iterator.isBoundary(range.last + 1)
 }

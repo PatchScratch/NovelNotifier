@@ -6,9 +6,7 @@
 
 package org.readium.r2.shared.util.tokenizer
 
-import android.icu.text.BreakIterator
-import android.os.Build
-import androidx.annotation.RequiresApi
+import java.text.BreakIterator
 import java.util.*
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.util.Language
@@ -26,28 +24,25 @@ public enum class TextUnit {
 }
 
 /**
- * A default cluster [TextTokenizer] taking advantage of the best capabilities of each Android
- * version.
+ * A default cluster [TextTokenizer] taking advantage of the best capabilities of the platform.
  */
 @ExperimentalReadiumApi
 public class DefaultTextContentTokenizer private constructor(
     private val tokenizer: TextTokenizer,
 ) : TextTokenizer by tokenizer {
     public constructor(unit: TextUnit, language: Language?) : this(
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            IcuTextTokenizer(language = language, unit = unit)
-        } else {
-            NaiveTextTokenizer(unit = unit)
-        }
+        IcuTextTokenizer(language = language, unit = unit)
     )
 }
 
 /**
- * Implementation of a [TextTokenizer] using ICU components to perform the actual
- * tokenization while taking into account languages specificities.
+ * Implementation of a [TextTokenizer] taking into account languages specificities.
+ *
+ * The name is kept from Android, where it used ICU. On a desktop JVM it is backed by the
+ * JDK's `java.text.BreakIterator`, whose rules are close to ICU's but not the same, so
+ * the tokens can differ for some languages.
  */
 @ExperimentalReadiumApi
-@RequiresApi(Build.VERSION_CODES.N)
 public class IcuTextTokenizer(language: Language?, unit: TextUnit) : TextTokenizer {
 
     private val iterator: BreakIterator
@@ -82,7 +77,8 @@ public class IcuTextTokenizer(language: Language?, unit: TextUnit) : TextTokeniz
 /**
  * A naive [Tokenizer] relying on java.text.BreakIterator to split the content.
  *
- * Use [IcuTextTokenizer] for better results.
+ * It is the same iterator as [IcuTextTokenizer], with the default locale instead of the
+ * publication's language. Use [IcuTextTokenizer] for better results.
  */
 @ExperimentalReadiumApi
 public class NaiveTextTokenizer(unit: TextUnit) : TextTokenizer {
