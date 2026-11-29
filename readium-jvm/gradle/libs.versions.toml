@@ -8,6 +8,10 @@ kotlinx-serialization-json = "1.11.0"
 jsoup = "1.23.2"
 junit = "4.13.2"
 assertj = "3.27.7"
+# Android ships these two in its SDK; on the JVM they are ordinary libraries.
+# The same ones the Android app's :shared module uses on the desktop target.
+json = "20240303"
+kxml2 = "2.3.0"
 
 [libraries]
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
@@ -16,6 +20,8 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization-json" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+json = { module = "org.json:json", version.ref = "json" }
+kxml2 = { module = "net.sf.kxml:kxml2", version.ref = "kxml2" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 assertj = { module = "org.assertj:assertj-core", version.ref = "assertj" }
