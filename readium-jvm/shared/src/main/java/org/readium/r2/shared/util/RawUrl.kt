@@ -209,7 +209,10 @@ internal fun quoteIllegal(raw: String): String {
                 i++
             }
             escape -> {
-                out.append(raw, i, i + 3)
+                // The two digits are ASCII, so each byte is the character itself.
+                out.append('%')
+                    .append(bytes[i + 1].toInt().toChar())
+                    .append(bytes[i + 2].toInt().toChar())
                 i += 3
             }
             else -> {

@@ -111,3 +111,30 @@ afterwards.
   - `PdfDocument.kt` is back from the pristine commit, with one line ported: `cover()` returns a `BufferedImage` and takes no `Context`. The port ships the **interface** a PDF engine plugs into, not an engine: Android had none either, an app supplies a `PdfDocumentFactory`, and NovelNotifier passes `null` (it opens no PDFs). `PdfParser`, `PdfPositionsService` and `LcpdfPositionsService` are untouched by that.
   - `DefaultPublicationParser`, `ReadiumWebPubParser` and `PdfParser` take no `android.content.Context`; it only reached `InMemoryCacheService.createFactory(context)` and `cover(context)`. **This is an API change**: the Android call in the app, `DefaultPublicationParser(context, httpClient, retriever, null, emptyList())`, is on the JVM `DefaultPublicationParser(httpClient, retriever, null, emptyList())`.
   - `StringExt.kt` drops the Koi library. `sha1()` and `toHexByteArray()` derive the key that de-obfuscates EPUB fonts (`EpubDeobfuscator`), so they had to be exact: read off Koi's bytecode, `sha1` is SHA-1 over the UTF-8 bytes, which `MessageDigest` gives here; the hex string is two characters per byte either way.
+
+- **Step 9b, Readium's own tests on the JVM:** the first run was 661 tests with 8 failures. Now **699 tests run and none fails** — 575 in `shared`, 124 in `streamer`.
+
+  What the tests needed: the Robolectric runner and its import removed from 56 files (it was there to provide a real `org.json`, and the JVM has one on the classpath); `robolectric.properties` gone from both modules; two tests gone with the two accessibility classes removed in step 5; and five tests edited where they held Android classes. `UrlTest` builds `AbsoluteUrl` and `RelativeUrl` from the string; `BitmapTest` and `CoverServiceTest` decode with `ImageIO` and take a `Dimension`; `ZipContainerTest` uses JUnit's `Parameterized`; `ImageParserTest` builds its `AssetRetriever` without a `ContentResolver`.
+
+  Two of Readium's tests needed more than that:
+
+  1. `assertJSONEquals` in `TestUtils.kt` compared the stored number objects, and 7 tests failed on it, all for one reason: the reference library parses a decimal as a `BigDecimal` and Android as a `Double` (below). It compares numbers by value now, which is what JSON equality is.
+  2. `IcuTextTokenizerTest`, `tokenizeBySentences`. ICU ends a sentence at a line break and the JDK's iterator does not. `IcuTextTokenizer` now tokenizes each line on its own for the `Sentence` unit, keeping the line terminator with the sentence before it as ICU does. Readium's test passes unchanged.
+
+  Plus 38 tests of the port's own, in four files that say so in their header: `RawUrlTest`, `UrlOnJvmTest`, `IcuAlgorithmTest` (Readium ships none for its search) and `OrgJsonOnJvmTest`. They found a bug of mine: `quoteIllegal` read a `%XX` escape after a non-ASCII character at a byte offset as if it were a character offset. Fixed.
+
+- **The reference `org.json` is not Android's, and no version of it is.** Read off AOSP's source — `JSONObject.java` is the same in `main`, 15, 14 and 13 — and measured against `json-20240303`:
+
+  | | Android | The reference implementation |
+  |---|---|---|
+  | A decimal | `Double` | `BigDecimal`, in every release since 2023-10 |
+  | Key order | That of the document | Its own (`HashMap`) |
+  | `toMap()` | No such member. Readium's extension runs, and drops JSON nulls | A member, which **wins over Readium's extension** wherever the call is written `json.toMap()`, and keeps a JSON null as a Java `null` — in what Kotlin reads as a `Map<String, Any>` |
+
+  What was done about each:
+
+  - **Decimals: nothing.** Readium reads numbers through `optDouble` and its kind, which is why its suite passes. A caller on the JVM must do the same, and never cast a value straight from parsed JSON to `Double`.
+  - **Key order: nothing.** It matters in one place in Readium: `LocalizedString` takes the first of several translations, so a multi-language title in a JSON manifest may come out in another language than on Android. The app reads EPUB and CBZ, whose titles come from XML.
+  - **The shadowing: seven call sites.** `Properties`, `Locator` (twice), `Metadata`, `PublicationCollection`, `ArchiveProperties` and the streamer's `ResourceAdapter` import Readium's extension as `toMapSkippingNulls` and call that. So a JSON null is dropped from `otherProperties`, `otherLocations`, `otherMetadata` and the rest, as on Android, instead of a Java `null` sitting in a `Map<String, Any>`. Readium's own `toMapTest()` alias still reaches the member.
+
+  **This is a decision for Wayne, and it is not settled here.** The app's own `:shared` module already uses the same reference artifact on its JVM side, so its shared JSON code has these three differences from Android too. The options: accept them, reading numbers through `opt*`, never relying on key order and using the alias; vendor AOSP's own `org.json` (five files, Apache-2.0) for the port and `:shared` alike, which is exact, but puts `org.json` on the classpath twice if anything else ever brings the artifact; or turn decimals into `Double` at the app's own parse points.
