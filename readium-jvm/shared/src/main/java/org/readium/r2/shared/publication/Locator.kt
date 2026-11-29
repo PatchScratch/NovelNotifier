@@ -11,9 +11,6 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
-import kotlinx.parcelize.WriteWith
 import org.json.JSONArray
 import org.json.JSONObject
 import org.readium.r2.shared.DelicateReadiumApi
@@ -39,14 +36,13 @@ import org.readium.r2.shared.util.mediatype.MediaType
  *
  * https://readium.org/architecture/models/locators/
  */
-@Parcelize
 public data class Locator(
     val href: Url,
     val mediaType: MediaType,
     val title: String? = null,
     val locations: Locations = Locations(),
     val text: Text = Text(),
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * One or more alternative expressions of the location.
@@ -59,14 +55,13 @@ public data class Locator(
      *        and 1).
      * @param otherLocations Additional locations for extensions.
      */
-    @Parcelize
     public data class Locations(
         val fragments: List<String> = emptyList(),
         val progression: Double? = null,
         val position: Int? = null,
         val totalProgression: Double? = null,
-        val otherLocations: @WriteWith<JSONParceler> Map<String, Any> = emptyMap(),
-    ) : JSONable, Parcelable {
+        val otherLocations: Map<String, Any> = emptyMap(),
+    ) : JSONable {
 
         // Some versions of org.json's JSONObject(Map) store the reference directly
         // without copying, so the map must be mutable. And even on other versions,
@@ -124,12 +119,11 @@ public data class Locator(
      * @param highlight The text at the locator.
      * @param after The text after the locator.
      */
-    @Parcelize
     public data class Text(
         val before: String? = null,
         val highlight: String? = null,
         val after: String? = null,
-    ) : JSONable, Parcelable {
+    ) : JSONable {
 
         override fun toJSON(): JSONObject = JSONObject().apply {
             put("before", before)
@@ -264,24 +258,22 @@ public data class Locator(
  *
  * For example, a search result or a list of positions.
  */
-@Parcelize
 public data class LocatorCollection(
     val metadata: Metadata = Metadata(),
     val links: List<Link> = emptyList(),
     val locators: List<Locator> = emptyList(),
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Holds the metadata of a `LocatorCollection`.
      *
      * @param numberOfItems Indicates the total number of locators in the collection.
      */
-    @Parcelize
     public data class Metadata(
         val localizedTitle: LocalizedString? = null,
         val numberOfItems: Int? = null,
-        val otherMetadata: @WriteWith<JSONParceler> Map<String, Any> = mapOf(),
-    ) : JSONable, Parcelable {
+        val otherMetadata: Map<String, Any> = mapOf(),
+    ) : JSONable {
 
         /**
          * Returns the default translation string for the [localizedTitle].

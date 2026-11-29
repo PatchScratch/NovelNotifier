@@ -6,8 +6,6 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
@@ -25,14 +23,12 @@ import org.readium.r2.shared.util.logging.log
  *
  * @param policy URL pointing to a TDM Policy set be the rightsholder.
  */
-@Parcelize
 public data class Tdm(
     val reservation: Reservation,
     val policy: AbsoluteUrl? = null,
-) : JSONable, Parcelable {
+) : JSONable {
 
-    @Parcelize
-    public data class Reservation(public val value: String) : Parcelable {
+    public data class Reservation(public val value: String)  {
 
         public companion object {
             /**

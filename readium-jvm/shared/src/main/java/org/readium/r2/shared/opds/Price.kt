@@ -11,8 +11,6 @@
 
 package org.readium.r2.shared.opds
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
@@ -30,11 +28,10 @@ import org.readium.r2.shared.util.logging.log
  * @param value Price value, should only be used for display purposes, because of precision issues
  *     inherent with Double and the JSON parsing.
  */
-@Parcelize
 public data class Price(
     val currency: String,
     val value: Double,
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Serializes an [Price] to its JSON representation.

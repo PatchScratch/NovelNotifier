@@ -50,3 +50,4 @@ afterwards.
 - **Pristine:** `5e4271d`, byte-identical to upstream.
 - **Build added:** the first compile of the untouched sources gave the list above: 1,271 errors in 63 files.
 - **Steps 1–3, no source edits:** `org.json`, `kxml2` and the `Timber` shim as dependencies. 684 errors in 50 files. Nothing about JSON, XML or logging is left in the compiler's list.
+- **Step 4, Parcelable removed:** in 30 files — the `@Parcelize`, `@IgnoredOnParcel`, `@TypeParceler` and `@WriteWith` annotations, their imports, `Parcelable` in supertype lists, and the two custom parcelers (`InstantParceler`, `JSONParceler`). A script did the repetitive part; the two leftovers it missed were finished by hand. 485 errors in 25 files.

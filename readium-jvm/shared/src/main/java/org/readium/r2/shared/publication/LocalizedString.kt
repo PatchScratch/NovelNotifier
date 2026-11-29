@@ -11,9 +11,7 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
 import java.util.*
-import kotlinx.parcelize.Parcelize
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
@@ -24,13 +22,11 @@ import org.readium.r2.shared.util.logging.log
 /**
  * Represents a string with multiple [translations] indexed by a BCP 47 language tag.
  */
-@Parcelize
-public data class LocalizedString(val translations: Map<String?, Translation> = emptyMap()) : JSONable, Parcelable {
+public data class LocalizedString(val translations: Map<String?, Translation> = emptyMap()) : JSONable {
 
-    @Parcelize
     public data class Translation(
         val string: String,
-    ) : Parcelable
+    ) 
 
     /**
      * Shortcut to create a [LocalizedString] using a single string for a given language.

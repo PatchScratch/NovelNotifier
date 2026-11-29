@@ -11,8 +11,6 @@
 
 package org.readium.r2.shared.opds
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
@@ -23,11 +21,10 @@ import org.readium.r2.shared.extensions.optPositiveInt
  *
  * https://specs.opds.io/schema/properties.schema.json
  */
-@Parcelize
 public data class Holds(
     val total: Int? = null,
     val position: Int? = null,
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Serializes an [Holds] to its JSON representation.

@@ -11,8 +11,6 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONArray
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
@@ -46,7 +44,6 @@ import org.readium.r2.shared.util.mediatype.MediaType
  * @param children Resources that are children of the linked resource, in the context of a given
  *     collection role.
  */
-@Parcelize
 public data class Link(
     val href: Href,
     val mediaType: MediaType? = null,
@@ -60,7 +57,7 @@ public data class Link(
     val languages: List<String> = listOf(),
     val alternates: List<Link> = listOf(),
     val children: List<Link> = listOf(),
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Convenience constructor for a [Link] with a [Url] as [href].

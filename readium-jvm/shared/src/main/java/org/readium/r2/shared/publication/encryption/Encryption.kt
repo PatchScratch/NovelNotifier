@@ -11,8 +11,6 @@
 
 package org.readium.r2.shared.publication.encryption
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
@@ -32,14 +30,13 @@ import org.readium.r2.shared.util.logging.log
  * @param profile Identifies the encryption profile used to encrypt the resource (URI).
  * @param scheme Identifies the encryption scheme used to encrypt the resource (URI).
  */
-@Parcelize
 public data class Encryption(
     val algorithm: String,
     val compression: String? = null,
     val originalLength: Long? = null,
     val profile: String? = null,
     val scheme: String? = null,
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Serializes an [Encryption] to its RWPM JSON representation.

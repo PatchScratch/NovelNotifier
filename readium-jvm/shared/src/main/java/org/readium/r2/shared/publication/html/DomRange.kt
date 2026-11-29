@@ -11,8 +11,6 @@
 
 package org.readium.r2.shared.publication.html
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
@@ -42,11 +40,10 @@ import org.readium.r2.shared.util.logging.log
  * @param start A serializable representation of the "start" boundary point of the DOM Range.
  * @param end A serializable representation of the "end" boundary point of the DOM Range.
  */
-@Parcelize
 public data class DomRange(
     val start: Point,
     val end: Point? = null,
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * A serializable representation of a boundary point in a DOM Range.
@@ -63,12 +60,11 @@ public data class DomRange(
      *
      * https://github.com/readium/architecture/blob/master/models/locators/extensions/html.md#the-start-and-end-object
      */
-    @Parcelize
     public data class Point(
         val cssSelector: String,
         val textNodeIndex: Int,
         val charOffset: Int? = null,
-    ) : JSONable, Parcelable {
+    ) : JSONable {
 
         override fun toJSON(): JSONObject = JSONObject().apply {
             put("cssSelector", cssSelector)

@@ -11,8 +11,6 @@
 
 package org.readium.r2.shared.opds
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONArray
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
@@ -29,11 +27,10 @@ import org.readium.r2.shared.util.mediatype.MediaType
  *
  * https://specs.opds.io/schema/acquisition-object.schema.json
  */
-@Parcelize
 public data class Acquisition(
     val type: String,
     val children: List<Acquisition> = emptyList(),
-) : JSONable, Parcelable {
+) : JSONable {
 
     /** Media type of the resource to acquire. */
     val mediaType: MediaType get() =

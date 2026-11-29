@@ -3,8 +3,6 @@
 
 package org.readium.r2.shared.util
 
-import android.os.Parcel
-import android.os.Parcelable
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -13,9 +11,6 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.format
 import kotlinx.datetime.format.DateTimeComponents
 import kotlinx.datetime.toInstant
-import kotlinx.parcelize.Parceler
-import kotlinx.parcelize.Parcelize
-import kotlinx.parcelize.TypeParceler
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -35,12 +30,10 @@ private typealias KotlinInstant = kotlin.time.Instant
     message = "Use kotlin.time.Instant instead",
     replaceWith = ReplaceWith("Instant", imports = ["kotlin.time.Instant"])
 )
-@Parcelize
-@TypeParceler<KotlinInstant, InstantParceler>()
 @Serializable(with = InstantSerializer::class)
 public class Instant private constructor(
     private val value: KotlinInstant,
-) : Parcelable, Comparable<Instant> {
+) : Comparable<Instant> {
     public companion object {
         /**
          * Parses an [Instant] from its ISO-8601 representation.
@@ -142,16 +135,5 @@ public object InstantSerializer : KSerializer<Instant> {
 
     override fun serialize(encoder: Encoder, value: Instant) {
         encoder.encodeString(value.toString())
-    }
-}
-
-@InternalReadiumApi
-public object InstantParceler : Parceler<KotlinInstant> {
-
-    override fun create(parcel: Parcel): kotlin.time.Instant =
-        kotlin.time.Instant.fromEpochMilliseconds(parcel.readLong())
-
-    override fun kotlin.time.Instant.write(parcel: Parcel, flags: Int) {
-        parcel.writeLong(toEpochMilliseconds())
     }
 }

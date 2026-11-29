@@ -11,8 +11,6 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONArray
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
@@ -31,14 +29,13 @@ import org.readium.r2.shared.util.logging.log
  * @param code EPUB 3.1 opf:term.
  * @param links Used to retrieve similar publications for the given subjects.
  */
-@Parcelize
 public data class Subject(
     val localizedName: LocalizedString,
     val localizedSortAs: LocalizedString? = null,
     val scheme: String? = null,
     val code: String? = null,
     val links: List<Link> = emptyList(),
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Shortcut to create a [Subject] using a string as [name].

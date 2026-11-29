@@ -8,8 +8,6 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.readium.r2.shared.InternalReadiumApi
@@ -26,9 +24,8 @@ public val Properties.page: Page?
  * Indicates how the linked resource should be displayed in a reading environment that displays
  * synthetic spreads.
  */
-@Parcelize
 @Serializable
-public enum class Page(public val value: String) : Parcelable {
+public enum class Page(public val value: String)  {
     @SerialName("left")
     LEFT("left"),
 

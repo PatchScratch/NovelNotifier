@@ -8,8 +8,6 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.json.JSONArray
@@ -50,7 +48,6 @@ import org.readium.r2.shared.util.logging.log
  * @property [exemptions] Justifications for non-conformance based on exemptions in a given
  *   jurisdiction.
  */
-@Parcelize
 public data class Accessibility(
     val conformsTo: Set<Profile> = emptySet(),
     val certification: Certification? = null,
@@ -60,13 +57,12 @@ public data class Accessibility(
     val features: Set<Feature> = emptySet(),
     val hazards: Set<Hazard> = emptySet(),
     val exemptions: Set<Exemption> = emptySet(),
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Accessibility profile.
      */
-    @Parcelize
-    public data class Profile(public val uri: String) : Parcelable {
+    public data class Profile(public val uri: String)  {
 
         /** Indicates whether this profile matches WCAG level A. */
         public val isWCAGLevelA: Boolean get() =
@@ -148,12 +144,11 @@ public data class Accessibility(
      * @property report Provides a link to an accessibility report created by the party identified
      *   in the associated [certifiedBy] property.
      */
-    @Parcelize
     public data class Certification(
         val certifiedBy: String?,
         val credential: String?,
         val report: String?,
-    ) : JSONable, Parcelable {
+    ) : JSONable {
 
         override fun toJSON(): JSONObject = JSONObject().apply {
             put("certifiedBy", certifiedBy)
@@ -199,8 +194,7 @@ public data class Accessibility(
      * A human sensory perceptual system or cognitive faculty through which a person may process
      * or perceive information.
      */
-    @Parcelize
-    public data class AccessMode(public val value: String) : Parcelable {
+    public data class AccessMode(public val value: String)  {
 
         public companion object {
             /**
@@ -279,9 +273,8 @@ public data class Accessibility(
      * A human primary sensory perceptual system or cognitive faculty through which a person may process
      * or perceive information.
      */
-    @Parcelize
     @Serializable
-    public enum class PrimaryAccessMode(public val value: String) : Parcelable {
+    public enum class PrimaryAccessMode(public val value: String)  {
 
         /**
          * Indicates that auditory perception is necessary to consume the information.
@@ -333,8 +326,7 @@ public data class Accessibility(
      * A content feature of the described resource, such as accessible media, alternatives and
      * supported enhancements for accessibility.
      */
-    @Parcelize
-    public data class Feature(public val value: String) : Parcelable {
+    public data class Feature(public val value: String)  {
 
         public companion object {
             /**
@@ -644,8 +636,7 @@ public data class Accessibility(
     /**
      * A characteristic of the described resource that is physiologically dangerous to some users.
      */
-    @Parcelize
-    public data class Hazard(public val value: String) : Parcelable {
+    public data class Hazard(public val value: String)  {
 
         public companion object {
 
@@ -733,8 +724,7 @@ public data class Accessibility(
      * While this list is currently limited to exemptions covered by the European Accessibility Act,
      * it will be extended to cover additional exemptions in the future.
      */
-    @Parcelize
-    public data class Exemption(public val value: String) : Parcelable {
+    public data class Exemption(public val value: String)  {
 
         public companion object {
 

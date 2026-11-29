@@ -12,8 +12,6 @@
 
 package org.readium.r2.shared.publication.epub
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.util.MapCompanion
 
@@ -22,8 +20,7 @@ import org.readium.r2.shared.util.MapCompanion
  * https://readium.org/webpub-manifest/schema/extensions/epub/metadata.schema.json
  */
 @Deprecated("This was removed from RWPM. You can still use the EPUB extensibility to access the original values.", replaceWith = ReplaceWith("Layout"))
-@Parcelize
-public enum class EpubLayout(public val value: String) : Parcelable {
+public enum class EpubLayout(public val value: String)  {
     FIXED("fixed"),
     REFLOWABLE("reflowable"),
     ;

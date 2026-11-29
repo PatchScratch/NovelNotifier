@@ -11,8 +11,6 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONArray
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
@@ -37,7 +35,6 @@ import org.readium.r2.shared.util.logging.log
  *     when the contributor represents a collection.
  * @param links Used to retrieve similar publications for the given contributor.
  */
-@Parcelize
 public data class Contributor(
     val localizedName: LocalizedString,
     val localizedSortAs: LocalizedString? = null,
@@ -45,7 +42,7 @@ public data class Contributor(
     val roles: Set<String> = emptySet(),
     val position: Double? = null,
     val links: List<Link> = emptyList(),
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Shortcut to create a [Contributor] using a string as [name].

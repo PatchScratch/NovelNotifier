@@ -8,8 +8,6 @@
 
 package org.readium.r2.shared.util.http
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.extensions.optNullableInt
@@ -32,14 +30,13 @@ import org.readium.r2.shared.util.logging.log
  * @param instance A URI reference that identifies the specific occurrence of the problem. It may or
  *        may not yield further information if dereferenced.
  */
-@Parcelize
 public data class ProblemDetails(
     val title: String,
     val type: String? = null,
     val status: Int? = null,
     val detail: String? = null,
     val instance: String? = null,
-) : Parcelable {
+)  {
 
     public companion object {
 

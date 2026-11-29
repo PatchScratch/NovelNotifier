@@ -11,13 +11,9 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
-import kotlinx.parcelize.WriteWith
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
-import org.readium.r2.shared.extensions.JSONParceler
 import org.readium.r2.shared.extensions.toMap
 
 /**
@@ -26,10 +22,9 @@ import org.readium.r2.shared.extensions.toMap
  * This is opened for extensions.
  * https://readium.org/webpub-manifest/schema/link.schema.json
  */
-@Parcelize
 public data class Properties(
-    val otherProperties: @WriteWith<JSONParceler> Map<String, Any> = emptyMap(),
-) : JSONable, Parcelable {
+    val otherProperties: Map<String, Any> = emptyMap(),
+) : JSONable {
 
     /**
      * Serializes a [Properties] to its RWPM JSON representation.

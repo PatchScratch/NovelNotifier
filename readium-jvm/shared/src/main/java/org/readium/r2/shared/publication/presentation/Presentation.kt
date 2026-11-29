@@ -12,8 +12,6 @@
 
 package org.readium.r2.shared.publication.presentation
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.json.JSONObject
@@ -46,7 +44,6 @@ import org.readium.r2.shared.util.MapCompanion
  *     synthetic spread.
  * @param layout Hints how the layout of the resource should be presented (EPUB extension).
  */
-@Parcelize
 @Deprecated("This was removed from RWPM. You can still use the EPUB extensibility to access the original value.")
 public data class Presentation(
     val clipped: Boolean? = null,
@@ -56,7 +53,7 @@ public data class Presentation(
     val overflow: Overflow? = null,
     val spread: Spread? = null,
     val layout: EpubLayout? = null,
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Serializes a [Presentation] to its RWPM JSON representation.
@@ -105,9 +102,8 @@ public data class Presentation(
     /**
      * Suggested method for constraining a resource inside the viewport.
      */
-    @Parcelize
     @Serializable
-    public enum class Fit(public val value: String) : Parcelable {
+    public enum class Fit(public val value: String)  {
         @SerialName("width")
         WIDTH("width"),
 
@@ -133,9 +129,8 @@ public data class Presentation(
     /**
      * Suggested orientation for the device when displaying the linked resource.
      */
-    @Parcelize
     @Serializable
-    public enum class Orientation(public val value: String) : Parcelable {
+    public enum class Orientation(public val value: String)  {
         @SerialName("auto")
         AUTO("auto"),
 
@@ -161,9 +156,8 @@ public data class Presentation(
     /**
      * Suggested method for handling overflow while displaying the linked resource.
      */
-    @Parcelize
     @Serializable
-    public enum class Overflow(public val value: String) : Parcelable {
+    public enum class Overflow(public val value: String)  {
         @SerialName("auto")
         AUTO("auto"),
 
@@ -190,9 +184,8 @@ public data class Presentation(
      * Indicates the condition to be met for the linked resource to be rendered within a synthetic
      * spread.
      */
-    @Parcelize
     @Serializable
-    public enum class Spread(public val value: String) : Parcelable {
+    public enum class Spread(public val value: String)  {
         @SerialName("auto")
         AUTO("auto"),
 

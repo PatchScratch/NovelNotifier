@@ -6,8 +6,6 @@
 
 package org.readium.r2.shared.publication.services.search
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.LocatorCollection
 import org.readium.r2.shared.publication.Publication
@@ -67,7 +65,6 @@ public interface SearchService : Publication.Service {
      * @param otherOptions Map of custom options implemented by a Search Service which are not
      *        officially recognized by Readium.
      */
-    @Parcelize
     public data class Options(
         val caseSensitive: Boolean? = null,
         val diacriticSensitive: Boolean? = null,
@@ -76,7 +73,7 @@ public interface SearchService : Publication.Service {
         val language: String? = null,
         val regularExpression: Boolean? = null,
         val otherOptions: Map<String, String> = emptyMap(),
-    ) : Parcelable {
+    )  {
         /**
          * Syntactic sugar to access the [otherOptions] values by subscripting [Options] directly.
          */

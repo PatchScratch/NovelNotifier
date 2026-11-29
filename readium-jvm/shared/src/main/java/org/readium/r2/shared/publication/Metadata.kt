@@ -8,23 +8,16 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
 import kotlin.time.Instant
-import kotlinx.parcelize.IgnoredOnParcel
-import kotlinx.parcelize.Parcelize
-import kotlinx.parcelize.TypeParceler
-import kotlinx.parcelize.WriteWith
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
-import org.readium.r2.shared.extensions.JSONParceler
 import org.readium.r2.shared.extensions.optPositiveDouble
 import org.readium.r2.shared.extensions.optPositiveInt
 import org.readium.r2.shared.extensions.optStringsFromArrayOrSingle
 import org.readium.r2.shared.extensions.putIfNotEmpty
 import org.readium.r2.shared.extensions.toInstant
 import org.readium.r2.shared.extensions.toMap
-import org.readium.r2.shared.util.InstantParceler
 import org.readium.r2.shared.util.Language
 import org.readium.r2.shared.util.logging.WarningLogger
 import org.readium.r2.shared.util.logging.log
@@ -39,8 +32,6 @@ import org.readium.r2.shared.util.logging.log
  * as defined in a [W3C Community Group Report](https://www.w3.org/community/reports/tdmrep/CG-FINAL-tdmrep-20240510/).
  * @param otherMetadata Additional metadata for extensions, as a JSON dictionary.
  */
-@Parcelize
-@TypeParceler<Instant, InstantParceler>
 public data class Metadata(
     val identifier: String? = null, // URI
     val type: String? = null, // URI (@type)
@@ -73,8 +64,8 @@ public data class Metadata(
     val belongsTo: Map<String, List<Collection>> = emptyMap(),
     val tdm: Tdm? = null,
     val layout: Layout? = null,
-    val otherMetadata: @WriteWith<JSONParceler> Map<String, Any> = mapOf(),
-) : JSONable, Parcelable {
+    val otherMetadata: Map<String, Any> = mapOf(),
+) : JSONable {
 
     public constructor(
         identifier: String? = null, // URI
@@ -175,7 +166,6 @@ public data class Metadata(
     /**
      * Returns the [Language] resolved from the declared BCP 47 primary language.
      */
-    @IgnoredOnParcel
     val language: Language? by lazy {
         languages.firstOrNull()?.let { Language(it) }
     }

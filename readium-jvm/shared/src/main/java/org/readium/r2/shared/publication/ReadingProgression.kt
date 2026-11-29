@@ -11,17 +11,14 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
 import java.util.*
-import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.util.MapCompanion
 
 @Serializable
-@Parcelize
-public enum class ReadingProgression(public val value: String) : Parcelable {
+public enum class ReadingProgression(public val value: String)  {
     /** Right to left */
     @SerialName("rtl")
     RTL("rtl"),

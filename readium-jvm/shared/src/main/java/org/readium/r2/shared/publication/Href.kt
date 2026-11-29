@@ -6,9 +6,6 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.IgnoredOnParcel
-import kotlinx.parcelize.Parcelize
 import org.readium.r2.shared.util.URITemplate
 import org.readium.r2.shared.util.Url as SharedUrl
 import timber.log.Timber
@@ -18,8 +15,7 @@ import timber.log.Timber
  *
  * It is potentially templated, use [resolve] to get the actual URL.
  */
-@Parcelize
-public class Href private constructor(private val href: Url) : Parcelable {
+public class Href private constructor(private val href: Url)  {
 
     /**
      * Creates an [Href] from a valid URL.
@@ -95,7 +91,7 @@ public class Href private constructor(private val href: Url) : Parcelable {
     override fun hashCode(): Int =
         href.hashCode()
 
-    private sealed class Url : Parcelable {
+    private sealed class Url  {
         abstract fun resolve(base: SharedUrl?, parameters: Map<String, String>): SharedUrl
         abstract val parameters: List<String>?
     }
@@ -103,9 +99,7 @@ public class Href private constructor(private val href: Url) : Parcelable {
     /**
      * A static hypertext reference to a publication resource.
      */
-    @Parcelize
     private data class StaticUrl(val url: SharedUrl) : Url() {
-        @IgnoredOnParcel
         override val parameters: List<String>? = null
 
         override fun resolve(base: SharedUrl?, parameters: Map<String, String>): SharedUrl =
@@ -119,7 +113,6 @@ public class Href private constructor(private val href: Url) : Parcelable {
      *
      * @param template The URL template, as defined in RFC 6570.
      */
-    @Parcelize
     private data class TemplatedUrl(val template: String) : Url() {
 
         companion object {
@@ -130,7 +123,6 @@ public class Href private constructor(private val href: Url) : Parcelable {
             }
         }
 
-        @IgnoredOnParcel
         override val parameters: List<String> =
             URITemplate(template).parameters
 

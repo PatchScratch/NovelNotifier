@@ -8,9 +8,7 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
 import kotlin.reflect.KClass
-import kotlinx.parcelize.Parcelize
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.publication.services.CacheService
@@ -198,8 +196,7 @@ public class Publication(
      * For a list of supported profiles, see the registry:
      * https://readium.org/webpub-manifest/profiles/
      */
-    @Parcelize
-    public data class Profile(val uri: String) : Parcelable {
+    public data class Profile(val uri: String)  {
         public companion object {
             /** Profile for EPUB publications. */
             public val EPUB: Profile = Profile("https://readium.org/webpub-manifest/profiles/epub")

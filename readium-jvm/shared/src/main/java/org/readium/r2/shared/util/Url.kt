@@ -10,11 +10,9 @@ package org.readium.r2.shared.util
 
 import android.net.Uri
 import android.net.UrlQuerySanitizer
-import android.os.Parcelable
 import java.io.File
 import java.net.URI
 import java.net.URL
-import kotlinx.parcelize.Parcelize
 import org.readium.r2.shared.DelicateReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.extensions.isPrintableAscii
@@ -27,7 +25,7 @@ import org.readium.r2.shared.extensions.tryOrNull
  *
  * https://url.spec.whatwg.org/
  */
-public sealed class Url : Parcelable {
+public sealed class Url  {
 
     internal abstract val uri: Uri
 
@@ -273,7 +271,6 @@ public sealed class Url : Parcelable {
 /**
  * Represents an absolute Uniform Resource Locator.
  */
-@Parcelize
 public class AbsoluteUrl private constructor(override val uri: Uri) : Url() {
 
     public companion object {
@@ -345,7 +342,6 @@ public class AbsoluteUrl private constructor(override val uri: Uri) : Url() {
 /**
  * Represents a relative Uniform Resource Locator.
  */
-@Parcelize
 public class RelativeUrl private constructor(override val uri: Uri) : Url() {
 
     public companion object {

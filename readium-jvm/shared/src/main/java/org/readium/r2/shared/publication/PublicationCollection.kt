@@ -11,14 +11,10 @@
 
 package org.readium.r2.shared.publication
 
-import android.os.Parcelable
-import kotlinx.parcelize.Parcelize
-import kotlinx.parcelize.WriteWith
 import org.json.JSONArray
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
-import org.readium.r2.shared.extensions.JSONParceler
 import org.readium.r2.shared.extensions.mapNotNull
 import org.readium.r2.shared.extensions.putIfNotEmpty
 import org.readium.r2.shared.extensions.toMap
@@ -31,12 +27,11 @@ import org.readium.r2.shared.util.logging.log
  * https://readium.org/webpub-manifest/schema/subcollection.schema.json
  * Can be used as extension point in the Readium Web Publication Manifest.
  */
-@Parcelize
 public data class PublicationCollection(
-    val metadata: @WriteWith<JSONParceler> Map<String, Any> = emptyMap(),
+    val metadata: Map<String, Any> = emptyMap(),
     val links: List<Link> = emptyList(),
     val subcollections: Map<String, List<PublicationCollection>> = emptyMap(),
-) : JSONable, Parcelable {
+) : JSONable {
 
     /**
      * Serializes a [PublicationCollection] to its RWPM JSON representation.

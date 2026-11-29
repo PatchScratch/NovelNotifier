@@ -11,16 +11,12 @@
 
 package org.readium.r2.shared.opds
 
-import android.os.Parcelable
 import kotlin.time.Instant
-import kotlinx.parcelize.Parcelize
-import kotlinx.parcelize.TypeParceler
 import org.json.JSONObject
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.JSONable
 import org.readium.r2.shared.extensions.optNullableString
 import org.readium.r2.shared.extensions.toInstant
-import org.readium.r2.shared.util.InstantParceler
 import org.readium.r2.shared.util.MapCompanion
 import org.readium.r2.shared.util.logging.WarningLogger
 import org.readium.r2.shared.util.logging.log
@@ -33,13 +29,11 @@ import org.readium.r2.shared.util.logging.log
  * @param since Timestamp for the previous state change.
  * @param until Timestamp for the next state change.
  */
-@Parcelize
-@TypeParceler<Instant, InstantParceler>
 public data class Availability(
     val state: State,
     val since: Instant? = null,
     val until: Instant? = null,
-) : JSONable, Parcelable {
+) : JSONable {
 
     public enum class State(public val value: String) {
         AVAILABLE("available"),
