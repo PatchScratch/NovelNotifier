@@ -116,6 +116,15 @@ class TranslationSidecarTest {
             )
             TranslationSidecar.applySynced(dir, "b1", 0, theirs, origin = "peer-1")
             assertEquals(listOf(Triple("b1", 0, "peer-1")), heard)
+            // …but a correction of ours that the merge kept is news to the
+            // peer: the result is not what it sent, so the entry is ours.
+            heard.clear()
+            TranslationSidecar.edit(dir, "b1", 0, 0, "MY x")
+            heard.clear()
+            val older = TranslationSync.Chapter(listOf("THEIR x", "y", "new"), TranslationEdits.Meta(emptyList(), emptyList(), updatedAt = 1L))
+            TranslationSidecar.applySynced(dir, "b1", 0, older, origin = "peer-1")
+            assertEquals(listOf("MY x", "y", "new"), TranslationSidecar.get(dir, "b1", 0))
+            assertEquals(listOf(Triple("b1", 0, null)), heard)
         } finally {
             TranslationSidecar.onChange = before
         }

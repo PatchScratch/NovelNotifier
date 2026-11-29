@@ -59,7 +59,9 @@ object TranslationSidecar {
      * Fold another device's translation of one chapter into this book's
      * sidecar (Batch 4; the rule is TranslationSync.mergeChapter). A chapter
      * this device never translated is taken as it comes. False when nothing
-     * changed. [origin] — the peer whose change this is — is passed on.
+     * changed. [origin] — the peer whose change this is — is passed on,
+     * unless the merge kept something of ours that the peer lacks: a
+     * correction is news to it, so the change is then reported as ours.
      */
     fun applySynced(
         dir: File, bookId: String, chapterIndex: Int, incoming: TranslationSync.Chapter, origin: String? = null
@@ -71,7 +73,8 @@ object TranslationSidecar {
         }
         val merged = TranslationSync.mergeChapter(local, incoming)
         if (merged === local) return@synchronized false
-        write(f, bookId, root, chapterIndex, TranslationEdits.Merged(merged.paragraphs, merged.meta), origin)
+        write(f, bookId, root, chapterIndex, TranslationEdits.Merged(merged.paragraphs, merged.meta),
+            origin.takeIf { TranslationSync.echoes(incoming, merged) })
         true
     }
 
