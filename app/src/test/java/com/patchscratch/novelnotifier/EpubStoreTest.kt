@@ -480,6 +480,35 @@ class EpubStoreTest {
         assertNull(merged.translationEditedAt)
     }
 
+    @Test
+    fun aLiftStaysOnRecordThroughTheBookAndItsNextTranslation() {
+        val doc = translationDoc("https://h/1", "a", "MY b").copy(
+            translationEdited = listOf(false, true), translationEditedAt = listOf(0L, 5L))
+        val lifted = doc.withMerged(TranslationEdits.withoutEdit(doc.translation!!, doc.translationMeta, 1, now = 15L))
+        // no mark left, but the dated lift is what another device's old edit must lose to
+        assertNull(lifted.translationEdited)
+        assertEquals(listOf(0L, 15L), lifted.translationLiftedAt)
+        assertEquals(15L, lifted.translationUpdatedAt)
+        val fresh = lifted.withMerged(
+            TranslationEdits.merge(lifted.translation, lifted.translationMeta, listOf("x", "y"), now = 20L))
+        assertEquals(listOf("x", "y"), fresh.translation)
+        assertEquals(15L, fresh.translationMeta!!.liftTime(1))
+        assertEquals(20L, fresh.translationUpdatedAt)
+    }
+
+    @Test
+    fun theSyncRecordRoundTripsThroughTheChapterXhtml() {
+        val recorded = translationDoc("https://h/1", "machine a", "MY b").copy(
+            translationEdited = listOf(false, true), translationEditedAt = listOf(0L, 55L),
+            translationLiftedAt = listOf(9L, 0L), translationSuperseded = listOf("", "old b"),
+            translationUpdatedAt = 77L)
+        val book = tempBook("syncrec")
+        EpubStore.writeBook(book, "T", null, "image/jpeg", listOf(recorded))
+        val back = EpubStore.readChapterDoc(book, "https://h/1")!!
+        assertEquals(recorded.syncChapter(), back.syncChapter())
+        assertEquals(77L, back.translationUpdatedAt)
+    }
+
     // --- safe writes ------------------------------------------------------------
 
     @Test

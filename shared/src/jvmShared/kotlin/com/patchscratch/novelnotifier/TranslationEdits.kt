@@ -21,9 +21,50 @@ import java.nio.file.StandardCopyOption
  */
 object TranslationEdits {
 
-    /** Which paragraphs of one chapter's translation were edited, and when. */
-    data class Meta(val edited: List<Boolean>, val editedAt: List<Long>) {
+    /**
+     * Which paragraphs of one chapter's translation were edited, and when.
+     *
+     * [liftedAt] records when the mark on a paragraph was lifted on purpose.
+     * It has to outlive a re-translate: a device that still holds the old
+     * edit must not send it back (TranslationSync).
+     *
+     * [superseded] keeps the edit a newer one replaced when two devices
+     * corrected the same paragraph — the loser is never simply dropped.
+     *
+     * [updatedAt] is when this translation was last written by anyone
+     * (translate, edit, lift, sync); 0 = unknown. The lists may be shorter
+     * than the chapter — read them through the accessors.
+     */
+    data class Meta(
+        val edited: List<Boolean>,
+        val editedAt: List<Long>,
+        val liftedAt: List<Long> = emptyList(),
+        val superseded: List<String> = emptyList(),
+        val updatedAt: Long = 0L
+    ) {
         val anyEdited: Boolean get() = edited.any { it }
+
+        fun editTime(index: Int): Long = editedAt.getOrElse(index) { 0L }
+
+        fun liftTime(index: Int): Long = liftedAt.getOrElse(index) { 0L }
+
+        fun loser(index: Int): String = superseded.getOrElse(index) { "" }
+
+        /** True when anything beyond the paragraph list is on record. */
+        val recorded: Boolean
+            get() = anyEdited || liftedAt.any { it != 0L } ||
+                superseded.any { it.isNotEmpty() } || updatedAt != 0L
+
+        /** Every list stretched to [size], so two records of one chapter compare equal. */
+        fun padded(size: Int): Meta = copy(
+            edited = edited.pad(size, false),
+            editedAt = editedAt.pad(size, 0L),
+            liftedAt = liftedAt.pad(size, 0L),
+            superseded = superseded.pad(size, "")
+        )
+
+        private fun <T> List<T>.pad(size: Int, fill: T): List<T> =
+            if (this.size >= size) this else this + List(size - this.size) { fill }
     }
 
     /** A chapter translation together with its edit markers. */
@@ -35,43 +76,63 @@ object TranslationEdits {
      * Translations are index-parallel to the source paragraphs (the
      * TranslationClient contract), so an edit is matched by index. Paragraphs
      * past the fresh length are gone from the source and take their marks
-     * with them.
+     * with them. A lifted paragraph stays lifted.
      */
-    fun merge(previous: List<String>?, meta: Meta?, fresh: List<String>): Merged {
+    fun merge(previous: List<String>?, meta: Meta?, fresh: List<String>, now: Long = 0L): Merged {
         val out = fresh.toMutableList()
         val edited = BooleanArray(fresh.size)
         val at = LongArray(fresh.size)
+        val lifted = LongArray(fresh.size)
+        val lost = arrayOfNulls<String>(fresh.size)
         if (previous != null && meta != null) {
             for (i in fresh.indices) {
+                lifted[i] = meta.liftTime(i)
                 if (meta.edited.getOrNull(i) != true) continue
                 val kept = previous.getOrNull(i) ?: continue
                 out[i] = kept
                 edited[i] = true
-                at[i] = meta.editedAt.getOrNull(i) ?: 0L
+                at[i] = meta.editTime(i)
+                lost[i] = meta.loser(i)
             }
         }
-        return Merged(out.toList(), Meta(edited.toList(), at.toList()))
+        return Merged(
+            out.toList(),
+            Meta(edited.toList(), at.toList(), lifted.toList(), lost.map { it ?: "" }, now)
+        )
     }
 
-    /** Record a hand correction of one paragraph. */
+    /** Record a hand correction of one paragraph. It outranks any earlier lift. */
     fun withEdit(paragraphs: List<String>, meta: Meta?, index: Int, text: String, now: Long): Merged {
         require(index in paragraphs.indices) { "paragraph $index outside 0..${paragraphs.lastIndex}" }
         val edited = flags(meta?.edited, paragraphs.size)
         val at = stamps(meta?.editedAt, paragraphs.size)
+        val lifted = stamps(meta?.liftedAt, paragraphs.size)
         edited[index] = true
         at[index] = now
-        return Merged(paragraphs.toMutableList().also { it[index] = text }, Meta(edited.toList(), at.toList()))
+        lifted[index] = 0L
+        return Merged(
+            paragraphs.toMutableList().also { it[index] = text },
+            Meta(edited.toList(), at.toList(), lifted.toList(), paddedLosers(meta, paragraphs.size), now)
+        )
     }
 
-    /** Lift the mark on one paragraph: the next translate may replace it. */
-    fun withoutEdit(paragraphs: List<String>, meta: Meta?, index: Int): Merged {
+    /**
+     * Lift the mark on one paragraph: the next translate may replace it.
+     * The lift itself is dated, so it holds against an older edit elsewhere.
+     */
+    fun withoutEdit(paragraphs: List<String>, meta: Meta?, index: Int, now: Long = System.currentTimeMillis()): Merged {
         val edited = flags(meta?.edited, paragraphs.size)
         val at = stamps(meta?.editedAt, paragraphs.size)
+        val lifted = stamps(meta?.liftedAt, paragraphs.size)
         if (index in edited.indices) {
             edited[index] = false
             at[index] = 0L
+            lifted[index] = now
         }
-        return Merged(paragraphs, Meta(edited.toList(), at.toList()))
+        return Merged(
+            paragraphs,
+            Meta(edited.toList(), at.toList(), lifted.toList(), paddedLosers(meta, paragraphs.size), now)
+        )
     }
 
     fun metaToJson(meta: Meta): String = metaToJsonObject(meta).toString()
@@ -84,17 +145,35 @@ object TranslationEdits {
         }
     }
 
-    fun metaToJsonObject(meta: Meta): JSONObject = JSONObject()
-        .put("e", JSONArray(meta.edited))
-        .put("t", JSONArray(meta.editedAt))
+    /** Only what is on record is written; a plain translation adds "u" alone. */
+    fun metaToJsonObject(meta: Meta): JSONObject {
+        val o = JSONObject()
+        if (meta.updatedAt != 0L) o.put("u", meta.updatedAt)
+        if (meta.anyEdited) {
+            o.put("e", JSONArray(meta.edited))
+            o.put("t", JSONArray(meta.editedAt))
+        }
+        if (meta.liftedAt.any { it != 0L }) o.put("l", JSONArray(meta.liftedAt))
+        if (meta.superseded.any { it.isNotEmpty() }) o.put("s", JSONArray(meta.superseded))
+        return o
+    }
 
-    /** Null when the object carries no marks (the usual case for old files). */
+    /**
+     * Null when the object carries no record — the usual case for files
+     * written before any of this existed. Older objects hold "e"/"t" only.
+     */
     fun metaFromJsonObject(o: JSONObject): Meta? {
-        val e = o.optJSONArray("e") ?: return null
-        val t = o.optJSONArray("t")
-        val edited = (0 until e.length()).map { e.optBoolean(it) }
-        val at = (0 until e.length()).map { t?.optLong(it) ?: 0L }
-        return Meta(edited, at)
+        val e = o.optJSONArray("e")
+        if (e == null && !o.has("u")) return null
+        fun <T> list(a: JSONArray?, get: (Int) -> T): List<T> =
+            a?.let { (0 until it.length()).map(get) } ?: emptyList()
+        return Meta(
+            edited = list(e) { e!!.optBoolean(it) },
+            editedAt = list(o.optJSONArray("t")) { o.optJSONArray("t")!!.optLong(it) },
+            liftedAt = list(o.optJSONArray("l")) { o.optJSONArray("l")!!.optLong(it) },
+            superseded = list(o.optJSONArray("s")) { o.optJSONArray("s")!!.optString(it) },
+            updatedAt = o.optLong("u", 0L)
+        )
     }
 
     /**
@@ -145,4 +224,7 @@ object TranslationEdits {
         existing?.forEachIndexed { i, v -> if (i < size) out[i] = v }
         return out
     }
+
+    private fun paddedLosers(meta: Meta?, size: Int): List<String> =
+        List(size) { meta?.loser(it) ?: "" }
 }

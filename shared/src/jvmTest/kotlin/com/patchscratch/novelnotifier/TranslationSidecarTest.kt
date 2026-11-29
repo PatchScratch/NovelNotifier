@@ -44,7 +44,7 @@ class TranslationSidecarTest {
         TranslationSidecar.putMerged(dir, "b1", 2, listOf("machine a", "machine b"))
         val edited = TranslationSidecar.edit(dir, "b1", 2, 1, "MY b", now = 7L)
         assertEquals(listOf("machine a", "MY b"), edited)
-        assertEquals(TranslationEdits.Meta(listOf(false, true), listOf(0L, 7L)), TranslationSidecar.meta(dir, "b1", 2))
+        assertEquals(TranslationEdits.Meta(listOf(false, true), listOf(0L, 7L), updatedAt = 7L), TranslationSidecar.meta(dir, "b1", 2))
 
         val merged = TranslationSidecar.putMerged(dir, "b1", 2, listOf("fresh a", "fresh b"))
         assertEquals(listOf("fresh a", "MY b"), merged.paragraphs)
@@ -57,9 +57,31 @@ class TranslationSidecarTest {
         TranslationSidecar.edit(dir, "b1", 0, 1, "MY b", now = 1L)
         val lifted = TranslationSidecar.clearEdit(dir, "b1", 0, 1)
         assertEquals(listOf("a", "MY b"), lifted)
-        // the last mark gone → the sidecar carries no meta at all any more
-        assertTrue(TranslationSidecar.meta(dir, "b1", 0)?.anyEdited != true)
+        // no mark left, but the dated lift stays on record (sync needs it)
+        val meta = TranslationSidecar.meta(dir, "b1", 0)!!
+        assertFalse(meta.anyEdited)
+        assertTrue(meta.liftTime(1) > 0L)
         assertEquals(listOf("new a", "new b"), TranslationSidecar.putMerged(dir, "b1", 0, listOf("new a", "new b")).paragraphs)
+        assertEquals(meta.liftTime(1), TranslationSidecar.meta(dir, "b1", 0)!!.liftTime(1))
+    }
+
+    @Test
+    fun aTranslationFromAnotherDeviceFoldsInByTheSyncRule() = withDir { dir ->
+        TranslationSidecar.putMerged(dir, "b1", 0, listOf("machine a", "machine b"))
+        TranslationSidecar.edit(dir, "b1", 0, 1, "MY b", now = 5L)
+        // their newer correction wins; mine is kept as the loser
+        val theirs = TranslationSync.Chapter(
+            listOf("machine a", "THEIR b"),
+            TranslationEdits.Meta(listOf(false, true), listOf(0L, 9L), updatedAt = 9L)
+        )
+        assertTrue(TranslationSidecar.applySynced(dir, "b1", 0, theirs))
+        assertEquals(listOf("machine a", "THEIR b"), TranslationSidecar.get(dir, "b1", 0))
+        assertEquals("MY b", TranslationSidecar.meta(dir, "b1", 0)!!.loser(1))
+        // the same thing again changes nothing
+        assertFalse(TranslationSidecar.applySynced(dir, "b1", 0, theirs))
+        // a chapter never translated here is taken as it comes
+        assertTrue(TranslationSidecar.applySynced(dir, "b1", 2, theirs))
+        assertEquals("THEIR b", TranslationSidecar.get(dir, "b1", 2)!![1])
     }
 
     @Test

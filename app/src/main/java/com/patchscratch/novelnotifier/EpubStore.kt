@@ -192,17 +192,38 @@ object EpubStore {
         // normal case, and every book written before edits existed. They sit
         // last so positional constructors keep working.
         val translationEdited: List<Boolean>? = null,
-        val translationEditedAt: List<Long>? = null
+        val translationEditedAt: List<Long>? = null,
+        // What sync needs on record (Batch 4): dated lifts, the loser of a
+        // conflict, and when the translation was last written. Null / 0 in
+        // every book written before it.
+        val translationLiftedAt: List<Long>? = null,
+        val translationSuperseded: List<String>? = null,
+        val translationUpdatedAt: Long = 0
     ) {
+        /** The record beside the translation; null when nothing is on record. */
         val translationMeta: TranslationEdits.Meta?
-            get() = translationEdited?.let { TranslationEdits.Meta(it, translationEditedAt.orEmpty()) }
+            get() = TranslationEdits.Meta(
+                translationEdited.orEmpty(), translationEditedAt.orEmpty(),
+                translationLiftedAt.orEmpty(), translationSuperseded.orEmpty(), translationUpdatedAt
+            ).takeIf { it.recorded }
 
         /** [translation] replaced by [merged], markers included. */
-        fun withMerged(merged: TranslationEdits.Merged): ChapterDoc = copy(
-            translation = merged.paragraphs,
-            translationEdited = merged.meta.edited.takeIf { merged.meta.anyEdited },
-            translationEditedAt = merged.meta.editedAt.takeIf { merged.meta.anyEdited }
-        )
+        fun withMerged(merged: TranslationEdits.Merged): ChapterDoc {
+            val m = merged.meta
+            return copy(
+                translation = merged.paragraphs,
+                translationEdited = m.edited.takeIf { m.anyEdited },
+                translationEditedAt = m.editedAt.takeIf { m.anyEdited },
+                translationLiftedAt = m.liftedAt.takeIf { it.any { t -> t != 0L } },
+                translationSuperseded = m.superseded.takeIf { it.any { s -> s.isNotEmpty() } },
+                translationUpdatedAt = m.updatedAt
+            )
+        }
+
+        /** This chapter's translation and its record, as sync exchanges them. */
+        fun syncChapter(): TranslationSync.Chapter? = translation?.let {
+            TranslationSync.Chapter(it, translationMeta ?: TranslationEdits.Meta(emptyList(), emptyList()))
+        }
     }
 
     /** Index row for chapters.json (file + order metadata). */
@@ -457,7 +478,10 @@ object EpubStore {
         return ChapterDoc(
             row.url, row.label, title.ifBlank { row.title }, paragraphs, translation, row.images,
             translationEdited = meta?.edited,
-            translationEditedAt = meta?.editedAt
+            translationEditedAt = meta?.editedAt,
+            translationLiftedAt = meta?.liftedAt,
+            translationSuperseded = meta?.superseded,
+            translationUpdatedAt = meta?.updatedAt ?: 0L
         )
     }
 
@@ -641,7 +665,7 @@ $navPoints  </navMap>
 <body>
 ${if (doc.title.isNotBlank()) "<h1>${xmlEscape(doc.title)}</h1>\n" else ""}${bodyParagraphs(doc, layout, mediaNames)}
 ${if (doc.translation != null) """<script type="application/json" id="nn-translation">${TranslationEdits.embedSafe(JSONArray(doc.translation).toString())}</script>""" else ""}
-${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="application/json" id="nn-translation-edited">${TranslationEdits.embedSafe(TranslationEdits.metaToJson(m))}</script>""" } ?: ""}
+${doc.translationMeta?.let { m -> """<script type="application/json" id="nn-translation-edited">${TranslationEdits.embedSafe(TranslationEdits.metaToJson(m))}</script>""" } ?: ""}
 </body>
 </html>"""
 
@@ -842,7 +866,8 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
             val doc = ChapterDoc(
                 chapterUrl, label, extract.title, extract.paragraphs,
                 prior?.translation, extract.images,
-                prior?.translationEdited, prior?.translationEditedAt
+                prior?.translationEdited, prior?.translationEditedAt,
+                prior?.translationLiftedAt, prior?.translationSuperseded, prior?.translationUpdatedAt ?: 0L
             )
             val docs = kept + doc
             val ordered = orderDocs(docs)
@@ -968,7 +993,7 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
         chapterUrl: String,
         paragraphs: List<String>
     ): Boolean = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
-        doc.withMerged(TranslationEdits.merge(doc.translation, doc.translationMeta, paragraphs))
+        doc.withMerged(TranslationEdits.merge(doc.translation, doc.translationMeta, paragraphs, System.currentTimeMillis()))
     }
 
     /**
@@ -1013,6 +1038,33 @@ ${doc.translationMeta?.takeIf { it.anyEdited }?.let { m -> """<script type="appl
             }
         }
         return null
+    }
+
+    /** Outcome of applying a translation that arrived from another device. */
+    enum class SyncApply { APPLIED, UNCHANGED, NOT_STORED }
+
+    /**
+     * Fold another device's translation of one stored chapter into ours
+     * (Batch 4). The rule is TranslationSync's: a hand correction is never
+     * overwritten unless the other device lifted its mark later, and a
+     * conflict's loser stays on record. Runs under the store lock like every
+     * translation write.
+     */
+    fun applySyncedTranslation(
+        context: Context,
+        seriesTitle: String,
+        seriesUrl: String,
+        chapterUrl: String,
+        incoming: TranslationSync.Chapter
+    ): SyncApply {
+        var outcome = SyncApply.NOT_STORED
+        val found = rewriteChapter(context, seriesTitle, seriesUrl, chapterUrl) { doc ->
+            val local = doc.syncChapter()
+            val merged = TranslationSync.mergeChapter(local, incoming)
+            outcome = if (merged === local) SyncApply.UNCHANGED else SyncApply.APPLIED
+            if (merged === local) doc else doc.withMerged(TranslationEdits.Merged(merged.paragraphs, merged.meta))
+        }
+        return if (found) outcome else SyncApply.NOT_STORED
     }
 
     /**

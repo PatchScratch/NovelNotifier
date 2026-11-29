@@ -41,9 +41,30 @@ object TranslationSidecar {
         synchronized(lock) {
             val f = file(dir, bookId)
             val root = read(f) ?: JSONObject()
-            val merged = TranslationEdits.merge(paragraphs(root, chapterIndex), metaOf(root, chapterIndex), fresh)
+            val merged = TranslationEdits.merge(
+                paragraphs(root, chapterIndex), metaOf(root, chapterIndex), fresh, System.currentTimeMillis()
+            )
             write(f, root, chapterIndex, merged)
             merged
+        }
+
+    /**
+     * Fold another device's translation of one chapter into this book's
+     * sidecar (Batch 4; the rule is TranslationSync.mergeChapter). A chapter
+     * this device never translated is taken as it comes. False when nothing
+     * changed.
+     */
+    fun applySynced(dir: File, bookId: String, chapterIndex: Int, incoming: TranslationSync.Chapter): Boolean =
+        synchronized(lock) {
+            val f = file(dir, bookId)
+            val root = read(f) ?: JSONObject()
+            val local = paragraphs(root, chapterIndex)?.let {
+                TranslationSync.Chapter(it, metaOf(root, chapterIndex) ?: TranslationEdits.Meta(emptyList(), emptyList()))
+            }
+            val merged = TranslationSync.mergeChapter(local, incoming)
+            if (merged === local) return@synchronized false
+            write(f, root, chapterIndex, TranslationEdits.Merged(merged.paragraphs, merged.meta))
+            true
         }
 
     /** Correct one paragraph by hand. Null when the chapter has no translation to edit. */
@@ -128,7 +149,9 @@ object TranslationSidecar {
 
     private fun write(f: File, root: JSONObject, chapterIndex: Int, merged: TranslationEdits.Merged) {
         root.put(chapterIndex.toString(), JSONArray(merged.paragraphs))
-        if (merged.meta.anyEdited) {
+        // The ":meta" companion stays while anything is on record — a dated
+        // lift must survive too, or another device's old edit comes back.
+        if (merged.meta.recorded) {
             root.put(chapterIndex.toString() + META_SUFFIX, TranslationEdits.metaToJsonObject(merged.meta))
         } else {
             root.remove(chapterIndex.toString() + META_SUFFIX)

@@ -131,4 +131,67 @@ class TranslationEditsTest {
             dir.deleteRecursively()
         }
     }
+
+    // --- what sync needs on record (Batch 4) ----------------------------------
+
+    @Test
+    fun liftingAMarkIsDatedAndOutlivesTheNextTranslation() {
+        val marked = TranslationEdits.withEdit(listOf("a", "MY b"), null, 1, "MY b", 9L)
+        val lifted = TranslationEdits.withoutEdit(marked.paragraphs, marked.meta, 1, now = 15L)
+        assertFalse(lifted.meta.anyEdited)
+        assertEquals(15L, lifted.meta.liftTime(1))
+        // a fresh translation may replace the text, but the lift stays on
+        // record: a device still holding the edit must not send it back
+        val fresh = TranslationEdits.merge(lifted.paragraphs, lifted.meta, listOf("a", "new b"), now = 20L)
+        assertEquals(listOf("a", "new b"), fresh.paragraphs)
+        assertEquals(15L, fresh.meta.liftTime(1))
+        assertEquals(20L, fresh.meta.updatedAt)
+        // …until the paragraph is corrected by hand again
+        assertEquals(0L, TranslationEdits.withEdit(fresh.paragraphs, fresh.meta, 1, "FIXED", 30L).meta.liftTime(1))
+    }
+
+    @Test
+    fun aNewEditClearsAnEarlierLiftAndStampsTheChapter() {
+        val lifted = TranslationEdits.withoutEdit(listOf("a", "MY b"), null, 1, now = 15L)
+        val again = TranslationEdits.withEdit(lifted.paragraphs, lifted.meta, 1, "FIXED", 30L)
+        assertEquals(0L, again.meta.liftTime(1))
+        assertEquals(30L, again.meta.editTime(1))
+        assertEquals(30L, again.meta.updatedAt)
+    }
+
+    @Test
+    fun aLoserOnRecordSurvivesAReTranslateOfItsParagraph() {
+        val meta = TranslationEdits.Meta(
+            listOf(true), listOf(5L), superseded = listOf("the other device's text"), updatedAt = 5L
+        )
+        val fresh = TranslationEdits.merge(listOf("MY a"), meta, listOf("machine a"), now = 9L)
+        assertEquals("MY a", fresh.paragraphs[0])
+        assertEquals("the other device's text", fresh.meta.loser(0))
+    }
+
+    @Test
+    fun jsonCarriesTheLiftTheLoserAndTheTimeAndOlderFilesStillParse() {
+        val m = TranslationEdits.Meta(
+            edited = listOf(false, true), editedAt = listOf(0L, 7L),
+            liftedAt = listOf(0L, 3L), superseded = listOf("", "old b"), updatedAt = 50L
+        )
+        assertEquals(m, TranslationEdits.metaFromJson(TranslationEdits.metaToJson(m)))
+        // the shape written before Batch 4
+        val older = TranslationEdits.metaFromJson("""{"e":[true],"t":[4]}""")!!
+        assertEquals(listOf(true), older.edited)
+        assertEquals(0L, older.liftTime(0))
+        assertEquals(50L, TranslationEdits.metaFromJson("""{"u":50}""")!!.updatedAt)
+        // lists shorter than a chapter read as "nothing on record"
+        assertEquals(0L, m.liftTime(9))
+        assertEquals("", m.loser(9))
+    }
+
+    @Test
+    fun onlyWhatIsOnRecordIsWritten() {
+        val plain = TranslationEdits.Meta(emptyList(), emptyList())
+        assertEquals("{}", TranslationEdits.metaToJson(plain))
+        assertEquals("""{"u":5}""", TranslationEdits.metaToJson(plain.copy(updatedAt = 5L)))
+        assertEquals(false, plain.recorded)
+        assertEquals(true, plain.copy(updatedAt = 1L).recorded)
+    }
 }
