@@ -748,7 +748,9 @@ fun NovelApp(
                 categories = alp.categories,
                 onOpenCategories = { router.push(Route.Categories("alphapolis")) },
                 isRefreshing = alp.syncing,
-                onRefresh = { alp.syncBookmarks() }
+                onRefresh = { alp.syncBookmarks() },
+                loggedIn = alp.loggedIn,
+                syncStatus = alp.status
             )
 
             else -> {

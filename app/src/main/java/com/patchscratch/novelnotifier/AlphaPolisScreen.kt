@@ -59,6 +59,10 @@ fun AlphaPolisHome(
     bookmarks: List<AlpWork> = emptyList(),
     onToggleBookmark: (AlpWork) -> Unit = {},
     readPosById: (String) -> Int = { 0 },
+    // The saved session's state and the last sync's outcome: an empty shelf
+    // has to say WHY (never logged in / session expired / nothing favorited).
+    loggedIn: Boolean = false,
+    syncStatus: String = "",
     // Client-side categories (Kakuyomu pattern — AlphaPolis has no folders).
     categories: CategoryState = CategoryState(),
     onOpenCategories: () -> Unit = {}
@@ -104,6 +108,19 @@ fun AlphaPolisHome(
                         onOpenDiscover()
                     }
                 )
+                if (!loggedIn) {
+                    // Cached rows + no session = the saved login expired
+                    // (the sync retires the flag when the site bounces the
+                    // bookshelf to /login). Without this the list looks live.
+                    if (bookmarks.isNotEmpty()) Text(
+                        t(
+                            "Session expired — log in from Settings to sync your favorites.",
+                            "セッションの有効期限が切れました — 設定から再ログインしてお気に入りを同期します。"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
                 if (bookmarks.isNotEmpty()) {
                     androidx.compose.material3.HorizontalDivider()
                     Text(
@@ -154,7 +171,20 @@ fun AlphaPolisHome(
                     )
                 } else {
                     Text(
-                        t("Open a work and tap ⚑ to keep it here — stored on this device.", "作品を開いて⚑ブックマークをタップするとここに保存されます。"),
+                        // No rows: the reason is the message. Logged out →
+                        // log in; a sync that just ran → what it found;
+                        // otherwise the local-bookmark explanation.
+                        when {
+                            !loggedIn -> t(
+                                "Log in from Settings to sync your AlphaPolis favorites.",
+                                "設定からログインするとAlphaPolisのお気に入りを同期します。"
+                            )
+                            syncStatus.isNotBlank() -> syncStatus
+                            else -> t(
+                                "Open a work and tap ⚑ to keep it here — stored on this device.",
+                                "作品を開いて⚑ブックマークをタップするとここに保存されます。"
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
@@ -203,10 +233,19 @@ fun AlphaPolisHome(
                     latestLabel = if (readPosById(w.id) > 0) t("read ep ", "読了 ") + "${readPosById(w.id)}" else ""
                 )
             },
-            emptyMessage = t(
-                "No bookmarks yet — open a work and tap ⚑ Bookmark to keep it here.",
-                "ブックマークはまだありません — 作品を開いて⚑ブックマークをタップしてください。"
-            ),
+            emptyMessage = when {
+                // The empty state is where a device with nothing cached
+                // lands first — it has to say how to get the shelf in.
+                !loggedIn -> t(
+                    "Log in from Settings to sync your AlphaPolis favorites.",
+                    "設定からログインするとAlphaPolisのお気に入りを同期します。"
+                )
+                syncStatus.isNotBlank() -> syncStatus
+                else -> t(
+                    "No favorites yet — open a work and tap ⚑ Bookmark to keep it here.",
+                    "お気に入りはまだありません — 作品を開いて⚑ブックマークをタップしてください。"
+                )
+            },
             searchQuery = searchQuery,
             onSearchChange = { searchQuery = it },
             onOpenDrawer = { scope.launch { drawerState.open() } },

@@ -1,6 +1,7 @@
 package com.patchscratch.novelnotifier
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -102,6 +103,38 @@ class AlphaPolisTest {
         assertEquals(listOf("195605754/55093625", "310314309/524115920"), rows.map { it.id })
         assertEquals("世界十傑", rows[0].title)
         assertEquals("2026-10-17", rows[0].lastUpdate)
+    }
+
+    @Test
+    fun shelfShape_reportsStructureAndNeverAValue() {
+        // The favorites page is login-walled: when a build cannot read it,
+        // this line — from one attempt on the user's own device — is all
+        // there is to repair the parser by. Key names and counts only; the
+        // page carries CSRF tokens and the member's name.
+        val html = """<script type="application/json">{"data":{"member":{"name":"SomeMember","token":"SECRET123"},
+            "paginator":{"total":2,"items":[{"content":{"title":"秘密のタイトル","url":"/novel/195605754/55093625"}}]}}}</script>
+            <a href="https://www.alphapolis.co.jp/novel/310314309/524115920">秘密のタイトル</a>"""
+        val shape = alpShelfShape(html)
+        assertTrue(shape, shape.contains("paginator=true"))
+        assertTrue(shape, shape.contains("items=true"))
+        assertTrue(shape, shape.contains("novelUrls=true"))
+        assertTrue(shape, shape.contains("novelLinks=1"))
+        assertTrue(shape, shape.contains("objectKeys=[data,member,paginator,content]"))
+        for (value in listOf("SECRET123", "SomeMember", "秘密のタイトル", "195605754", "310314309")) {
+            assertFalse("'$value' leaked into: $shape", shape.contains(value))
+        }
+    }
+
+    @Test
+    fun shelfShape_onALoginPageSaysThereIsNoShelf() {
+        // Logged out, /mypage/… 302s to /login (2026-11-29): no shelf
+        // vocabulary at all — the verdict itself is the URL's, in
+        // SiteSessionTest.
+        val shape = alpShelfShape("""<title>ログイン | アルファポリス</title><form action="/login" method="post"></form>""")
+        assertTrue(shape, shape.contains("paginator=false"))
+        assertTrue(shape, shape.contains("items=false"))
+        assertTrue(shape, shape.contains("novelLinks=0"))
+        assertTrue(shape, shape.contains("objectKeys=[]"))
     }
 
     @Test

@@ -159,8 +159,17 @@ fun SyosetuHome(
                         )
                     }
                 } else {
+                    // Cached rows + no session = the saved login expired:
+                    // the sync retires the flag when the site bounces it to
+                    // /login/ (2026-11-29). Say so, or the list looks live.
                     Text(
-                        t("Log in from Settings to sync your bookmark library.", "設定からログインするとブックマークを同期します。"),
+                        if (bookmarks.isNotEmpty()) t(
+                            "Session expired — log in from Settings to sync your bookmarks.",
+                            "セッションの有効期限が切れました — 設定から再ログインするとブックマークを同期します。"
+                        ) else t(
+                            "Log in from Settings to sync your bookmark library.",
+                            "設定からログインするとブックマークを同期します。"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )

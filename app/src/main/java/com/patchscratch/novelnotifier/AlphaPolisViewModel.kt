@@ -51,11 +51,15 @@ class AlphaPolisViewModel(app: Application) : AndroidViewModel(app) {
     fun onLoggedIn() {
         loggedIn = true
         prefs.edit { putBoolean("alphapolis_logged_in", true) }
+        status = ""
+        // A fresh session is the one moment the shelf can be read for sure.
+        syncBookmarks()
     }
 
     fun onLoggedOut() {
         loggedIn = false
         prefs.edit { putBoolean("alphapolis_logged_in", false) }
+        status = ""
     }
 
     fun openDetail(work: AlpWork) { selected = work }
@@ -83,46 +87,107 @@ class AlphaPolisViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Bookshelf sync (site-native follows): the site's list is master when
      * logged in — local-only rows survive only if just pushed (the Kakuyomu
-     * merge rule). Pull-to-refresh and login call this.
+     * merge rule). Runs once per open when logged in, right after a login,
+     * on pull-to-refresh and from Settings → Sync favorites. [quiet] is an
+     * automatic run: no status line unless something is wrong.
+     *
+     * It used to have exactly one caller — pull-to-refresh — and an EMPTY
+     * list cannot be pulled, so a device whose cache was empty could never
+     * load its bookshelf (tablet, 2026-11-29: 3 favorites on the site, 0 in
+     * the app, session alive).
      */
     var syncing by androidx.compose.runtime.mutableStateOf(false)
         private set
 
-    fun syncBookmarks() {
-        DebugLog.log("ALP", "syncBookmarks() called; loggedIn=$loggedIn")
+    /** The last sync's outcome — shown in Settings and the drawer hint. */
+    var status by androidx.compose.runtime.mutableStateOf("")
+        private set
+
+    fun syncBookmarks(quiet: Boolean = false) {
+        DebugLog.log("ALP", "syncBookmarks() called; quiet=$quiet; loggedIn=$loggedIn")
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            if (!loggedIn) {
+                // No session to sync with — say so instead of fetching the
+                // login page and reading it as an empty shelf.
+                status = t(
+                    "Log in from Settings to sync your AlphaPolis favorites.",
+                    "設定からログインするとAlphaPolisのお気に入りを同期します。"
+                )
+                return@launch
+            }
             syncing = true
+            if (!quiet) status = t("Syncing favorites…", "お気に入りを同期中…")
             try {
                 val before = bookmarks
-                val site = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    fetchAlpBookshelf()
+                val shelf = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    fetchAlpShelf()
                 }
-                if (site.isEmpty()) return@launch
-                // Enrich rows with cached detail where we have it (title-only
-                // rows from the shelf get episode counts for badges).
-                val enriched = site.map { fresh ->
-                    bookmarks.firstOrNull { it.id == fresh.id }?.let { local ->
-                        if (local.episodeCount > fresh.episodeCount) fresh.copy(
-                            episodeCount = local.episodeCount, lastUpdate = local.lastUpdate
-                        ) else fresh
-                    } ?: fresh
-                }
-                bookmarks = enriched
-                save()
-                DebugLog.log("ALP", "bookshelf sync: ${enriched.size} works")
-                // On-check offline catch-up: series with new episodes that
-                // we already keep offline get a bulk job enqueued (stored
-                // chapters skip instantly; only the new ones fetch).
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { alpOfflineCatchUp(getApplication(), before, enriched) }
-                        .onFailure { DebugLog.log("ALP", "offline catch-up skipped", it) }
+                when (shelf) {
+                    AlpShelf.LoginRequired -> onSessionExpired()
+                    is AlpShelf.Unreadable -> status = t(
+                        "Couldn't read your AlphaPolis favorites — try again.",
+                        "AlphaPolisのお気に入りを読み取れませんでした — 再試行してください。"
+                    )
+                    is AlpShelf.Works -> if (shelf.works.isEmpty()) {
+                        // An empty shelf removes nothing: local rows stay
+                        // (they may be favorites pushed from here offline).
+                        if (!quiet) status = t(
+                            "No favorites on AlphaPolis yet.",
+                            "AlphaPolisのお気に入りはまだありません。"
+                        )
+                    } else {
+                        val site = shelf.works
+                        // Enrich rows with cached detail where we have it (title-only
+                        // rows from the shelf get episode counts for badges).
+                        val enriched = site.map { fresh ->
+                            bookmarks.firstOrNull { it.id == fresh.id }?.let { local ->
+                                if (local.episodeCount > fresh.episodeCount) fresh.copy(
+                                    episodeCount = local.episodeCount, lastUpdate = local.lastUpdate
+                                ) else fresh
+                            } ?: fresh
+                        }
+                        bookmarks = enriched
+                        save()
+                        status = t("Synced ${enriched.size} favorites", "${enriched.size}件のお気に入りを同期")
+                        DebugLog.log("ALP", "bookshelf sync: ${enriched.size} works")
+                        // On-check offline catch-up: series with new episodes that
+                        // we already keep offline get a bulk job enqueued (stored
+                        // chapters skip instantly; only the new ones fetch).
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { alpOfflineCatchUp(getApplication(), before, enriched) }
+                                .onFailure { DebugLog.log("ALP", "offline catch-up skipped", it) }
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 DebugLog.log("ALP", "bookshelf sync failed", e)
+                status = t("Sync failed — try again.", "同期に失敗しました — 再試行してください。")
             } finally {
                 syncing = false
             }
         }
+    }
+
+    init {
+        // AFTER the `loggedIn` and `syncing` initializers above (init blocks
+        // and properties run in order): one quiet sync per open when
+        // logged in — the Kakuyomu/Syosetu trigger.
+        if (loggedIn) syncBookmarks(quiet = true)
+    }
+
+    /**
+     * The site bounced the bookshelf to /login: the saved session is dead
+     * (Kakuyomu's rule — the site decides, never the saved flag). Cached
+     * rows stay readable; nothing syncs until the user signs in again.
+     */
+    private fun onSessionExpired() {
+        DebugLog.log("ALP", "session expired — marked logged out; ${bookmarks.size} cached rows kept")
+        loggedIn = false
+        prefs.edit { putBoolean("alphapolis_logged_in", false) }
+        status = t(
+            "Session expired — log in again to sync your favorites.",
+            "セッションの有効期限が切れました — 再ログインしてお気に入りを同期してください。"
+        )
     }
 
     fun readPosOf(id: String): Int =

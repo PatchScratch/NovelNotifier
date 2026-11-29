@@ -243,13 +243,27 @@ fun SettingsScreen(
         ) {
         if (site == "alphapolis") {
             SettingsSection("AlphaPolis アルファポリス") {
-                if (alp.loggedIn) {
+                // The last sync's outcome. "Session expired" lands here too,
+                // directly above the login button it asks for.
+                if (alp.status.isNotBlank()) {
                     Text(
-                        t("Logged in — the app's headless requests use this browser session (premium chapters you've paid for included).",
-                            "ログイン済み — アプリのヘッドレスリクエストはこのセッションを使用します（購入済みのプレミアム話を含む）。"),
+                        alp.status,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
+                }
+                if (alp.loggedIn) {
+                    Text(
+                        t("Logged in — the app's headless requests use this browser session: your favorites sync from it, and premium chapters you've paid for are included.",
+                            "ログイン済み — アプリのヘッドレスリクエストはこのセッションを使用します：お気に入りの同期と、購入済みのプレミアム話の閲覧を含みます。"),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    TextButton(
+                        onClick = { alp.syncBookmarks() },
+                        enabled = !alp.syncing,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(t("Sync favorites", "お気に入りを同期")) }
                     TextButton(onClick = { alp.onLoggedOut() }, modifier = Modifier.fillMaxWidth()) {
                         Text(t("Log out of AlphaPolis", "アルファポリスからログアウト"))
                     }
@@ -259,8 +273,8 @@ fun SettingsScreen(
                     ) { Text(t("Open My page ↗", "マイページを開く ↗")) }
                 } else {
                     Text(
-                        t("Log in for premium chapters you've purchased. Credentials stay in the app's own session — nothing goes to the external browser.",
-                            "購入済みプレミアム話の閲覧にログインしてください。認証情報はアプリ内セッションのみに保持されます。"),
+                        t("Log in to sync your favorites and read premium chapters you've purchased. Credentials stay in the app's own session — nothing goes to the external browser.",
+                            "ログインするとお気に入りを同期し、購入済みプレミアム話を閲覧できます。認証情報はアプリ内セッションのみに保持されます。"),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )

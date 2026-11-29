@@ -3,6 +3,8 @@ package com.patchscratch.novelnotifier
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
@@ -252,7 +256,10 @@ fun BookmarkLibraryBody(
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize()
             ) {
-                BookmarkRowsLayout(histRows, emptyMessage, onManageRow, layoutMode, coverRefresh, scrollKey)
+                BookmarkRowsLayout(
+                    histRows, emptyMessage, onManageRow, layoutMode, coverRefresh, scrollKey,
+                    pullable = true
+                )
             }
         } else {
             BookmarkRowsLayout(histRows, emptyMessage, onManageRow, layoutMode, coverRefresh, scrollKey)
@@ -304,10 +311,44 @@ private fun BookmarkRowsLayout(
     onManageRow: ((BookmarkRow) -> Unit)?,
     layoutMode: String,
     coverRefresh: Int = 0,
-    scrollKey: String = ""
+    scrollKey: String = "",
+    // True inside a PullToRefreshBox: the empty state must accept the pull.
+    pullable: Boolean = false
 ) {
     if (rows.isEmpty()) {
-        EmptyState(message = emptyMessage)
+        if (pullable) {
+            // Pull-to-refresh only works through a scrollable child that
+            // hands its drag to the parent, and an empty state has none —
+            // so an EMPTY list could never be pulled (two devices,
+            // 2026-11-29; it was AlphaPolis's only sync trigger, which left
+            // an empty cache with no way back). The message lives INSIDE a
+            // scroller and is exactly one viewport tall: nothing to scroll,
+            // so the pull goes to the refresh container — and the
+            // accessibility tree stays an ordinary scrollable page. (A
+            // scroller laid OVER the message worked too, but it knocked
+            // the message out of that tree.)
+            val density = LocalDensity.current
+            // Start from the screen height so the first frame is already
+            // centred; the real list height arrives with onSizeChanged.
+            val screenPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.roundToPx() }
+            var viewportPx by remember { mutableIntStateOf(screenPx) }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { viewportPx = it.height }
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(with(density) { viewportPx.toDp() })
+                ) {
+                    EmptyState(message = emptyMessage)
+                }
+            }
+        } else {
+            EmptyState(message = emptyMessage)
+        }
     } else if (layoutMode == LAYOUT_GRID) {
         val widthDp = with(LocalDensity.current) {
             LocalWindowInfo.current.containerSize.width.toDp()

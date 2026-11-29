@@ -109,13 +109,31 @@ suspend fun syosetuApiQuery(params: Map<String, String>, r18: Boolean = false): 
     }
 
 /**
+ * A logged-in syosetu.com page, with the verdict the sync needs.
+ *
+ * [loginRequired] is the difference between "this member has no bookmarks"
+ * and "the site does not know who is asking" — the two used to read the
+ * same (an empty parse), which is how an expired session showed up as an
+ * empty library under a "Logged in" label (tablet, 2026-11-29).
+ */
+data class SyosetuPage(
+    val html: String = "",
+    /** Where the request ended, after redirects. */
+    val url: String = "",
+    /** The site sent us to its login page: the saved session is dead. */
+    val loginRequired: Boolean = false
+)
+
+/**
  * Fetch a logged-in syosetu.com page with the WebView session's cookies.
  * Follows redirects MANUALLY, re-attaching cookies on every hop — the
- * automatic redirect follower does not reliably re-send custom headers,
- * and an unauthenticated hop 302s to /login/ with an empty body (the
- * "no bookmarks" bug). Cookie NAMES are logged, never values.
+ * automatic redirect follower does not reliably re-send custom headers.
+ * A redirect to the site's own login page is the session-expiry verdict
+ * (nothing more is fetched); a redirect OFF syosetu.com is not followed,
+ * so the session cookies are never sent to another host. Cookie NAMES are
+ * logged, never values.
  */
-suspend fun fetchSyosetuWithSession(url: String): String = withContext(Dispatchers.IO) {
+suspend fun fetchSyosetuSessionPage(url: String): SyosetuPage = withContext(Dispatchers.IO) {
     var current = url
     for (hop in 0 until 5) {
         val conn = java.net.URL(current).openConnection() as java.net.HttpURLConnection
@@ -137,21 +155,43 @@ suspend fun fetchSyosetuWithSession(url: String): String = withContext(Dispatche
         if (status in 300..399) {
             val location = conn.getHeaderField("Location") ?: break
             current = java.net.URL(java.net.URL(current), location).toString()
-            DebugLog.log("SYOSETU", "sync redirect $status → $current")
+            // The query carries the site's redirect hash — the path says
+            // all a log needs to.
+            DebugLog.log("SYOSETU", "sync redirect $status → " + current.substringBefore('?'))
             conn.disconnect()
+            if (SiteSession.syosetuLoginBounce(current)) {
+                DebugLog.log("SYOSETU", "session expired — the site asked for a login")
+                return@withContext SyosetuPage(url = current, loginRequired = true)
+            }
+            if (!isSyosetuHost(current)) {
+                DebugLog.log("SYOSETU", "redirect leaves syosetu.com — not followed")
+                return@withContext SyosetuPage(url = current)
+            }
             continue
         }
         if (status != 200) {
             DebugLog.log("SYOSETU", "sync HTTP $status at $current")
             conn.disconnect()
-            return@withContext ""
+            return@withContext SyosetuPage(url = current)
         }
         val body = conn.inputStream.bufferedReader().use { it.readText() }
         DebugLog.log("SYOSETU", "sync got ${body.length} bytes from $current")
         conn.disconnect()
-        return@withContext body
+        return@withContext SyosetuPage(
+            html = body, url = current,
+            loginRequired = SiteSession.syosetuLoginBounce(current)
+        )
     }
-    ""
+    SyosetuPage(url = current)
+}
+
+/** The page body alone — for callers that only parse (settings pages, tokens). */
+suspend fun fetchSyosetuWithSession(url: String): String = fetchSyosetuSessionPage(url).html
+
+private fun isSyosetuHost(url: String): Boolean {
+    val host = Regex("""^[a-z][a-z0-9+.-]*://([^/?#]+)""", RegexOption.IGNORE_CASE)
+        .find(url)?.groupValues?.get(1)?.lowercase() ?: return false
+    return host == "syosetu.com" || host.endsWith(".syosetu.com")
 }
 
 suspend fun fetchSyosetuHtml(url: String): String = withContext(Dispatchers.IO) {
