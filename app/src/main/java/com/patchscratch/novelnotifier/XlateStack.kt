@@ -32,26 +32,25 @@ import java.io.File
  */
 object XlateStack {
 
-    const val PROMPT = TranslationKeys.LOCK_PROMPT
-    const val GLOSSARY = TranslationKeys.LOCK_GLOSSARY
-    const val VOICES = TranslationKeys.LOCK_VOICES
+    const val PROMPT = LockFiles.PROMPT
+    const val GLOSSARY = LockFiles.GLOSSARY
+    const val VOICES = LockFiles.VOICES
 
     /** The lock files' root: filesDir/xlate, made on first use. */
     fun dir(context: Context): File = context.filesDir.resolve("xlate").apply { mkdirs() }
 
     /** A series' layer under it, named by its key's hash: xlate/<hash>. Made on call. */
     fun seriesDir(context: Context, seriesUrl: String): File =
-        dir(context).resolve(seriesUrl.hashCode().toUInt().toString()).apply { mkdirs() }
+        LockFiles.layerDir(dir(context), seriesUrl).apply { mkdirs() }
 
     /** A layer's folder — the global one when [seriesKey] is blank. A look: nothing is created. */
-    private fun folder(context: Context, seriesKey: String): File =
-        if (seriesKey.isBlank()) dir(context) else dir(context).resolve(seriesKey.hashCode().toUInt().toString())
+    private fun folder(context: Context, seriesKey: String): File = LockFiles.layerDir(dir(context), seriesKey)
 
     /** The three lock files as one series sees them after layering. */
-    data class LockFiles(val prompt: String, val glossary: String, val voices: String)
+    data class Layered(val prompt: String, val glossary: String, val voices: String)
 
     /** Merged view of the lock files for a series (blank seriesUrl = global only). */
-    fun load(context: Context, seriesUrl: String): LockFiles {
+    fun load(context: Context, seriesUrl: String): Layered {
         val g = dir(context)
         val s = if (seriesUrl.isBlank()) null else seriesDir(context, seriesUrl)
         fun globalThenSeries(name: String): String {
@@ -59,7 +58,7 @@ object XlateStack {
             val sl = s?.let { read(it.resolve(name)) } ?: ""
             return listOf(gl, sl).filter { it.isNotBlank() }.joinToString("\n\n")
         }
-        return LockFiles(
+        return Layered(
             // persona: series prompt wins outright when present
             prompt = (s?.let { read(it.resolve(PROMPT)) } ?: "").ifBlank { read(g.resolve(PROMPT)) },
             glossary = globalThenSeries(GLOSSARY),
@@ -68,11 +67,7 @@ object XlateStack {
     }
 
     /** A lock file's text, trimmed; blank when it is absent or unreadable — a missing file is not an error. */
-    fun read(f: File): String = try {
-        if (f.isFile) f.readText().trim() else ""
-    } catch (e: Exception) {
-        DebugLog.log("XLATE", "lock file read failed '${f.name}'", e); ""
-    }
+    fun read(f: File): String = LockFiles.read(f)
 
     // --- the writes every caller goes through (Batch 4) ----------------------
     // Lock files sync by TranslationSync's rule — the prompt whole (newer
@@ -100,11 +95,7 @@ object XlateStack {
      * created and the series is not noted — the sync bootstrap asks this of
      * thousands of series.
      */
-    fun lockFilesPresent(context: Context, seriesKey: String): List<String> {
-        val d = folder(context, seriesKey)
-        if (!d.isDirectory) return emptyList()
-        return listOf(PROMPT, GLOSSARY, VOICES).filter { d.resolve(it).isFile }
-    }
+    fun lockFilesPresent(context: Context, seriesKey: String): List<String> = LockFiles.present(folder(context, seriesKey))
 
     /**
      * Write one lock file whole. False when the text is what the file already
@@ -140,57 +131,34 @@ object XlateStack {
         }
     }
 
-    // --- pure file level -------------------------------------------------------
+    // --- the file level, in the shared module -----------------------------------
+    // Reading, writing, appending and the conflict copies' names are LockFiles'
+    // (shared), so the desktop's editor does the same. What stays here is the
+    // phone's part around them: a layer's folder, the revision the editor
+    // reloads on, and the sync journal.
 
     /** Atomic; false when the file already holds exactly [text]. */
-    fun write(f: File, text: String): Boolean {
-        val before = read(f)
-        if (before == text.trim()) return false
-        f.parentFile?.mkdirs()
-        TranslationEdits.writeTextAtomic(f, text)
-        // What a line-merged file lost is remembered, so that sync does not
-        // hand it back (the prompt is a whole file; nothing to remember).
-        if (TranslationSync.lockRule(f.name) != TranslationSync.LockRule.WHOLE) RemovedLines.update(f, before, text)
-        return true
-    }
+    fun write(f: File, text: String): Boolean = LockFiles.write(f, text)
 
     /** Returns how many lines were new. */
-    fun appendDeduped(f: File, lines: List<String>): Int {
-        if (lines.isEmpty()) return 0
-        val base = read(f)
-        val existing = base.split('\n').map { it.trim() }.filter { it.isNotBlank() }.toSet()
-        val fresh = lines.map { it.trim() }.filter { it.isNotBlank() && it !in existing }
-        if (fresh.isEmpty()) return 0
-        write(f, if (base.isBlank()) fresh.joinToString("\n") else base + "\n" + fresh.joinToString("\n"))
-        return fresh.size
-    }
+    fun appendDeduped(f: File, lines: List<String>): Int = LockFiles.appendDeduped(f, lines)
 
     /** The loser of a lock-file conflict, kept beside the winner (sync never deletes). */
     fun conflictCopy(context: Context, seriesKey: String, name: String, content: String, at: Long): File {
-        val base = name.substringBeforeLast('.', name)
-        val ext = name.substringAfterLast('.', "txt")
-        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT).format(java.util.Date(at))
         // Whole-or-nothing like every stored text, and never over an earlier
         // loser of the same second.
-        var f = file(context, seriesKey, "$base.conflict-$stamp.$ext")
-        var n = 2
-        while (f.exists()) f = file(context, seriesKey, "$base.conflict-$stamp-${n++}.$ext")
+        val f = file(context, seriesKey, LockFiles.conflictName(name, at) { candidate -> !file(context, seriesKey, candidate).exists() })
         TranslationEdits.writeTextAtomic(f, content)
         // The editor lists the copies on this.
         revision++
         return f
     }
 
-    private val CONFLICT_NAME = Regex("""^(.+)\.conflict-\d{8}-\d{6}(-\d+)?(\.txt)$""")
-
     /**
      * The conflict copies sync left in a layer's folder — the global layer
      * when [seriesKey] is blank — by name.
      */
-    fun conflictCopies(context: Context, seriesKey: String): List<File> =
-        folder(context, seriesKey).listFiles().orEmpty()
-            .filter { it.isFile && CONFLICT_NAME.matches(it.name) }
-            .sortedBy { it.name }
+    fun conflictCopies(context: Context, seriesKey: String): List<File> = LockFiles.conflictCopies(folder(context, seriesKey))
 
     /** Lock folders that none of [keys] names: what the sync bootstrap could not put a series to. */
     fun unattributedLockDirs(context: Context, keys: Collection<String>): Int {
