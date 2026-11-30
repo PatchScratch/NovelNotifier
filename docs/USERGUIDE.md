@@ -15,8 +15,9 @@ A plain-language walkthrough of everything the app does, one task at a time. The
 8. [Read aloud (TTS)](#read-aloud-tts)
 9. [Organizing: shelves, series, multi-select](#organizing)
 10. [Covers](#covers)
-11. [Backups & moving devices](#backups--moving-devices)
-12. [Troubleshooting](#troubleshooting)
+11. [Desktop companion](#desktop-companion)
+12. [Backups & moving devices](#backups--moving-devices)
+13. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -87,6 +88,8 @@ Bring your own key (Settings → Translation); everything below uses it.
 
 - **While reading** — ⋮ → Translate: the chapter is translated into English (or your configured target) and shown paragraph-under-paragraph. Style rules keep 「」, inner voice, and onomatopoeia intact for Japanese novels. Toggle the translation display and layout (JP only / EN only / both) in the Translation submenu.
 - **Series pages** — ⋮ → **Translate title & description**: a dimmed English line appears under the originals. The ⋮ toggle shows/hides it.
+- **Fix a translation** — tap any translated paragraph: the original sits above a field with the translation. **Save** keeps your wording from then on — re-translating, re-downloading and syncing with your computer all leave it alone. **Use machine translation again** hands the paragraph back to the translator.
+- **Translation files** — series page → ⋮ → **Translation files…** (the Japanese sites and your own library): the `prompt.txt`, `glossary.txt` and `voices.txt` this series is translated with. The same files are reachable from the reader's ⋮ menu.
 - **A whole local-library series** — series page → ⋮ → **Translate all chapters…**: every chapter of every volume, with live progress ("37/439"). Already-translated chapters are skipped, so you can stop anytime and resume later by running it again. Keep the page open while it runs.
 
 Translations are stored inside the app as sidecars — your ePub files are never rewritten, and deleting a book cleans up after itself.
@@ -105,6 +108,10 @@ In the reader, ▶ starts read-aloud. Three engines (Settings): the **system TTS
 ## Covers
 
 Covers extract automatically from each ePub (and from the sites' series pages). If a cover is genuinely absent you'll see the "No cover" placeholder. Fixes: volume page → ⋮ → **Extract cover from epub**; series page → ⋮ → **Choose cover…** to use any volume's art. Site series without covers can get AI art (Generate cover).
+
+## Desktop companion
+
+Settings → **Desktop companion** → allow it, then type the address and pairing token shown there into the [companion app](../companion/README.md) on your computer (Linux or Windows; pre-release). It manages the same library on a big screen, and translations sync both ways — a paragraph you corrected on either side is never overwritten.
 
 ## Backups & moving devices
 

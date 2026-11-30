@@ -57,10 +57,14 @@ A whole offline library that sits beside the sites with the same design language
 
 ### AI translation & covers (bring your own key)
 - **Chapter translation** through any OpenAI-compatible endpoint (OpenRouter, OpenAI, a local server): English renders under each Japanese paragraph and is stored inside the offline ePub. Translate one chapter, or **Translate all stored** for the whole book.
-- **Novel-Mill-style lock files** — `prompt.txt` / `glossary.txt` / `voices.txt`, editable per series, and **auto-refined after every chapter** (new names and voice notes are extracted and saved for the next chapter's context). Files from the desktop [novel-mill](https://github.com/PatchScratch/novel-mill) paste straight in.
+- **Novel-Mill-style lock files** — `prompt.txt` / `glossary.txt` / `voices.txt`, editable per series, and **auto-refined after every chapter** (new names and voice notes are extracted and saved for the next chapter's context). Files from the desktop [novel-mill](https://github.com/PatchScratch/novel-mill) paste straight in. Edit them from a series page's ⋮ menu (**Translation files…** — Syosetu, Kakuyomu, AlphaPolis and your own library) or from the reader.
+- **Correct any translation** — tap a translated paragraph to fix it. A correction is marked and kept through re-translating, re-downloading and syncing with your computer; **Use machine translation again** lets the next translation replace it. Works for site chapters and for your own library books.
 - **Reader layout switch** — JP+EN, Japanese only, or English only, cycled right from the reader menu; ePub exports follow the same choice.
 - **AI cover art** for series without one (all three sites) — generated from title, genre and synopsis with your own prompt; title and author render as cover typography in the artwork's style.
 - **Costs are yours to control** — the key lives only on the device, never in backups; typical translation runs ~half a cent per chapter, covers ~$0.02 by default (see the cost table below).
+
+### Desktop companion (pre-release)
+A Linux/Windows companion app drives the phone's library from a big screen over your home network (Settings → **Desktop companion**; a bearer token, nothing leaves the LAN): shelves, series, volume moves, and merge suggestions — every merge needs your confirm. It is growing into an app of its own, with a library on the computer and the same reader. Translations sync both ways: a paragraph you corrected is never overwritten, glossary lines from both sides are kept, and when two edited prompts collide the newer wins while the older is kept beside it. It is a separate Gradle build with [its own README](companion/README.md).
 
 ### Hidden lists & SFW mode
 - **Flag any list or category as hidden** — NU reading lists, Syosetu 分類, and Kakuyomu's client-side categories (Kakuyomu's follows are flat on the site, so the app adds local folders; they live in app data and ride backups). Hidden series vanish from every screen, cover grids, counts, search and notifications until you unlock.
@@ -81,13 +85,15 @@ A whole offline library that sits beside the sites with the same design language
 
 **Change detection** is conservative everywhere: an incoming chapter number must be *higher* than everything stored (list row, series cache, last-read) before anything updates, notifies, or re-fetches. Site placeholders and empty scrapes can never wipe cached data.
 
+**One codebase for the desktop too.** The parsers, the Cloudflare rules, the epub serving and the translation and sync logic live in the `shared/` module, compiled into both the Android app and the desktop companion — so the two cannot drift on what counts as a new chapter or what makes a correction. Android is primary: nothing moves into `shared/` if that would change the app's behaviour, and every move is gated by the app's own tests.
+
 ### File map
 
 | File | Role |
 |---|---|
-| `Models.kt` | Data shapes: `Novel`, `ReadingList`, `Release`, `SeriesPage`. **Start here.** |
-| `ScrapeJs.kt` | Every JavaScript payload the WebViews run — the only file to edit when NU changes its HTML. |
-| `Parsers.kt` | String → data: `chapterNum` (the "is this new?" rule), RSS/series/list-page parsers, feed-link picking, Cloudflare detectors. |
+| `shared/…/Models.kt` | Data shapes: `Novel`, `ReadingList`, `Release`, `SeriesPage`. **Start here.** |
+| `shared/…/ScrapeJs.kt` | Every JavaScript payload the WebViews run — the only file to edit when NU changes its HTML. `chapterExtractJs` is the reader's extractor; its contract is in its doc comment. |
+| `shared/…/Parsers.kt` | String → data: `chapterNum` (the "is this new?" rule), RSS/series/list-page parsers, feed-link picking, Cloudflare detectors. |
 | `Prefs.kt` / `Cache.kt` | SharedPreferences helpers and on-disk JSON caches (lists, series pages), merge helpers, cover queue math. |
 | `MainActivity.kt` | Navigation + shared state + the RSS/check pipeline. |
 | `NovelListScreen.kt` | Home: drawer, grid/list, pull-to-refresh, hidden list WebView. |
@@ -108,7 +114,16 @@ A whole offline library that sits beside the sites with the same design language
 | `SettingsScreen.kt`, `ListOptionsScreen.kt`, `LoginWebScreen.kt`, `EditListsScreen.kt` | Screens. |
 | `ReaderScreen.kt` | In-app reader: WebView + extracted-text views, chapter nav, translation controls, the long-press dictionary hookup. |
 | `SeriesSync.kt` | Per-series merge after a new chapter is detected. |
-| `DebugLog.kt` | Rotating file log for on-device diagnosis. |
+| `shared/…/DebugLog.kt` | Rotating file log for on-device diagnosis. `SitePolicy.kt` and `TtsCloudClient.kt` moved into `shared/` with it, unchanged. |
+| `shared/…/EpubServing.kt` | What the reader takes out of an opened epub: the chapter list (its own ToC, else the reading order), a chapter's document, bytes by link, paragraphs, and illustrations with the paragraph each sits before. Pure functions over Readium's `Publication`; the desktop runs them against `readium-jvm/`. |
+| `shared/…/TranslationEdits.kt`, `TranslationSidecar.kt` | A correction's mark, the merge rule that keeps it, and the sidecar store library books' translations live in. |
+| `shared/…/TranslationSync.kt`, `SyncJournal.kt`, `RemovedLines.kt` | Two-way sync's rules (a correction beats machine output, equal clocks converge, lock files: prompt whole, glossary by lines), the append-only journal that names what changed, and the lines a device deleted so they are not handed back. |
+| `shared/…/SiteClient.kt`, `WebSession.kt` | The per-site headless-browser queue — 10 s pacing, Cloudflare cooldowns, the challenge probe, multi-load sessions — written against a `WebSession` interface. Android's implementation is `AndroidWebPlatform.kt`. |
+| `shared/…/LibraryTitles.kt`, `TranslationKeys.kt`, `SeriesNameIndex.kt` | The title rule that groups volumes into a series; the keys lock files live under; notes that tell a hash-named file whose series it is. |
+| `ReadiumEngine.kt` | Opens local-library epubs through Readium and keeps them in a session cache; the zip ladder in `LocalLibraryStore.kt` is the fallback. |
+| `TranslationEditDialog.kt`, `LocalTranslationStore.kt` | The **Correct translation** dialog; library books' translation store. |
+| `TranslationSyncLog.kt`, `TranslationSyncService.kt`, `LanApi.kt` | The journal's one door; the `POST /api/v1/sync` handler; the authenticated LAN API the desktop companion uses. |
+| `TtsController.kt`, `TtsMedia.kt` | Read-aloud: the engine-switching controller and its media notification. |
 | `Syosetu.kt` | Syosetu provider: API client + parsers, bookmarks, the settings-form write-back (move/remove), series cache. |
 | `SyosetuFeeds.kt` | Update notifications via author Atom feeds (one fetch per author, paced, timeout-guarded). |
 | `Kakuyomu.kt` | Kakuyomu provider: open GraphQL client, work-page data extraction, follow/unfollow calls. |
@@ -119,6 +134,8 @@ A whole offline library that sits beside the sites with the same design language
 | `JaDict.kt` | Long-press dictionary: Kuromoji tokenizer + bundled JMdict, unpacked on first enable. |
 | `CoverGen.kt` | AI cover generation through OpenRouter's /images endpoint, prompt templating, the Generate/Regenerate button. |
 | `BookmarksScreen.kt`, `XlateFilesScreen.kt` | Bookmark library grid/list with long-press management; the lock-file editor. |
+
+Beside the app's own code, three directories are builds of their own: `companion/` is the desktop companion (see its README); `readium-jvm/` is Readium's parser ported from Android to the desktop JVM (`readium-jvm/PORT.md` lists every edit to the vendored sources); `desktop-spike/` holds the embedded-Chromium experiments the desktop app is built on (`desktop-spike/RESULTS.md` is the evidence).
 
 ### Data flow
 
@@ -132,7 +149,8 @@ A whole offline library that sits beside the sites with the same design language
 
 1. Open the project in Android Studio and let Gradle sync (JDK 25 comes with Studio's bundled JBR; CLI builds use `JAVA_HOME=<studio>/jbr`).
 2. Run on a device. First launch: Settings → **Log in on Novel Updates** → onboarding takes over.
-3. Unit tests: `./gradlew :app:testDebugUnitTest`.
+3. Tests: `./gradlew :app:testDebugUnitTest :shared:jvmTest`. The gate run before every commit is `./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :shared:jvmTest :shared:publishToMavenLocal`, then `(cd companion && ./gradlew test)`; it needs the Readium port published once (`cd readium-jvm && ./gradlew publishToMavenLocal`).
+4. The desktop companion is its own Gradle build in `companion/`.
 
 ## Debug log
 
@@ -234,7 +252,9 @@ typography better. The prompt is yours to customise. Series info
 ## Roadmap
 
 Planned next: site consistency polish, visual polish, and then the wider
-Japanese webnovel sites.
+Japanese webnovel sites. On the desktop, the companion is growing into a
+standalone app — its own library, the same translation and lock-file editors,
+two-way sync, an embedded browser.
 
 Parsing hazard to remember: NU hides decoy chapter links with CSS — randomized class names, zero-opacity text, and JS-injected traps — so reader extraction filters by *computed* styles (`getComputedStyle` in the WebView: visible, non-hidden, opacity > 0), never by element presence alone.
 
