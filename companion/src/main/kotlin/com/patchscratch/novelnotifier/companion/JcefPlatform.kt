@@ -1,0 +1,278 @@
+package com.patchscratch.novelnotifier.companion
+
+import com.patchscratch.novelnotifier.DebugLog
+import com.patchscratch.novelnotifier.WebPlatform
+import com.patchscratch.novelnotifier.WebSession
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import javax.swing.SwingUtilities
+import javax.swing.Timer
+import org.cef.CefClient
+import org.cef.browser.CefBrowser
+import org.cef.browser.CefFrame
+import org.cef.browser.CefMessageRouter
+import org.cef.callback.CefQueryCallback
+import org.cef.handler.CefLifeSpanHandlerAdapter
+import org.cef.handler.CefLoadHandler
+import org.cef.handler.CefLoadHandlerAdapter
+import org.cef.handler.CefMessageRouterHandlerAdapter
+import org.cef.handler.CefRequestHandlerAdapter
+import org.cef.network.CefRequest
+import org.json.JSONObject
+
+/**
+ * SiteClient's platform on the desktop (Batch 7e): one hidden, off-screen
+ * Chromium per site's work, driven from the Swing thread, every one sharing
+ * the engine's cookie jar. It stands where Android's headless WebView does,
+ * with the same behaviour at each point, so the queue, the pacing and the
+ * Cloudflare logic above it — SiteClient, in the shared module — cannot
+ * tell the two apart.
+ *
+ * The browser is made the way the spike found a hidden one must be
+ * (desktop-spike/RESULTS.md): off-screen, created at once, and never shown —
+ * that loads pages and runs JavaScript with nothing on the screen, where a
+ * windowed browser that was never shown does not load at all.
+ */
+class JcefPlatform(private val engine: BrowserEngine) : WebPlatform {
+
+    /** JCEF's browser methods are called on the Swing thread, as its own examples do. */
+    override fun post(block: () -> Unit) = SwingUtilities.invokeLater(block)
+
+    override fun postDelayed(delayMs: Long, block: () -> Unit) {
+        Timer(delayMs.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) { block() }
+            .apply { isRepeats = false }
+            .start()
+    }
+
+    /** A browser for a site's headless work. The engine must be up: see [BrowserEngine.prepare]. */
+    override fun newSession(): WebSession = JcefSession(engine, engine.client())
+}
+
+/** One off-screen Chromium as SiteClient's browser: one forwarding handler set, whoever the listener is. */
+internal class JcefSession(private val engine: BrowserEngine, private val client: CefClient) : WebSession, AutoCloseable {
+
+    override var listener: WebSession.Listener? = null
+
+    /**
+     * The User-Agent this session presents when a load begins, or null for
+     * the engine's own. A visible page's identity and a hidden one's must
+     * agree — Cloudflare fingerprints the UA — so both take theirs from the
+     * same policy, SitePolicy, through the same setter.
+     */
+    @Volatile private var uaOverride: String? = null
+
+    /** The URL this session was asked to load itself: its navigation is not the page's, and is not intercepted. */
+    @Volatile private var ownLoad: String? = null
+
+    /** True once the first load was asked for: a new browser's own blank page is not reported, as a WebView's is not. */
+    @Volatile private var loading = false
+
+    // A browser made at once is only half there until its own blank page has loaded: a load or a
+    // script asked for before that is dropped without a word (measured in the windowless check).
+    // So everything asked of a new browser waits for that page, then goes — as a WebView queues
+    // until its view is ready. Guarded by [readyLock]; the page's word arrives on Chromium's thread.
+    private val readyLock = Any()
+    private var blankDone = false
+    private val waiting = mutableListOf<() -> Unit>()
+
+    @Volatile private var destroyed = false
+
+    private val evalCallbacks = ConcurrentHashMap<Long, (String?) -> Unit>()
+    private val evalIds = AtomicLong()
+
+    private val browser: CefBrowser
+
+    init {
+        client.addLoadHandler(object : CefLoadHandlerAdapter() {
+            // A callback's frame and browser are JCEF's proxies: valid on Chromium's
+            // thread, during the callback, and null when asked later from another. So
+            // everything they hold is read here, now, and only plain values travel on.
+            override fun onLoadStart(b: CefBrowser, frame: CefFrame, transitionType: CefRequest.TransitionType) {
+                if (!frame.isMain) return
+                val url = frame.url
+                // The browser's own blank page is not what was asked for, and a WebView does not report its own.
+                if (!blankDone && url == "about:blank") return
+                // Applied again for every document: a navigation to another site runs in a new renderer.
+                uaOverride?.let { overrideUserAgent(b, it) }
+                report { it.onPageStarted(url) }
+            }
+
+            override fun onLoadEnd(b: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
+                if (!frame.isMain) return
+                val url = frame.url
+                if (!blankDone && url == "about:blank") {
+                    // The browser is ready now: what was waiting for it goes, from here, on Chromium's own thread.
+                    val due = synchronized(readyLock) { blankDone = true; waiting.toList().also { waiting.clear() } }
+                    due.forEach { it() }
+                    return
+                }
+                report { it.onPageFinished(url) }
+            }
+
+            override fun onLoadError(b: CefBrowser, frame: CefFrame, errorCode: CefLoadHandler.ErrorCode, errorText: String, failedUrl: String) {
+                // Sub-frames fail all the time and mean nothing to the page, and a navigation this
+                // session cancelled itself is no failure: a WebView reports neither.
+                if (frame.isMain && errorCode != CefLoadHandler.ErrorCode.ERR_ABORTED) {
+                    report { it.onError(androidCode(errorCode), "$errorText (${errorCode})") }
+                }
+            }
+        })
+
+        client.addLifeSpanHandler(object : CefLifeSpanHandlerAdapter() {
+            /** target="_blank" and window.open(): a WebView with multiple windows switched off
+             *  loads the target in itself, and so does this. */
+            override fun onBeforePopup(b: CefBrowser, frame: CefFrame, targetUrl: String, targetFrameName: String): Boolean {
+                navigate(targetUrl)
+                return true
+            }
+        })
+
+        client.addRequestHandler(object : CefRequestHandlerAdapter() {
+            override fun onBeforeBrowse(b: CefBrowser, frame: CefFrame, request: CefRequest, userGesture: Boolean, hasRedirect: Boolean): Boolean {
+                if (!frame.isMain) return false
+                val target = request.url
+                // The load this session asked for goes as asked; every navigation from then on — a link,
+                // a script, a redirect — is the page's, and may be redirected before it loads.
+                if (target == ownLoad) { ownLoad = null; return false }
+                return navigate(target)
+            }
+
+            override fun onOpenURLFromTab(b: CefBrowser, frame: CefFrame, targetUrl: String, userGesture: Boolean): Boolean {
+                navigate(targetUrl)
+                return true
+            }
+        })
+
+        // JavaScript with a result: JCEF's executeJavaScript returns nothing, so the value
+        // travels back as a message.
+        val router = CefMessageRouter.create()
+        client.addMessageRouter(router)
+        router.addHandler(object : CefMessageRouterHandlerAdapter() {
+            override fun onQuery(b: CefBrowser, frame: CefFrame, queryId: Long, request: String, persistent: Boolean, callback: CefQueryCallback): Boolean {
+                val json = runCatching { JSONObject(request) }.getOrNull() ?: return false
+                if (!json.has("__eval")) return false
+                val id = json.getLong("__eval")
+                val value = if (json.isNull("value")) null else json.getString("value")
+                // Delivered where the ask was made, as a WebView delivers it on the main thread.
+                SwingUtilities.invokeLater { evalCallbacks.remove(id)?.invoke(value) }
+                callback.success("")
+                return true
+            }
+        }, true)
+
+        browser = client.createBrowser("about:blank", true, false)
+        // Off-screen, made at once and never shown: that is what loads with nothing on the screen.
+        browser.createImmediately()
+    }
+
+    /** A page's navigation: redirected before it loads when the listener says so. True when it was cancelled. */
+    private fun navigate(target: String): Boolean {
+        val replacement = listener?.intercept(target)
+        if (replacement == null || replacement == target) return false
+        browser.loadURL(replacement)
+        return true
+    }
+
+    /** The listener's callbacks, on the Swing thread; none before the first load was asked for. */
+    private fun report(block: (WebSession.Listener) -> Unit) {
+        if (!loading) return
+        SwingUtilities.invokeLater { if (!destroyed) listener?.let(block) }
+    }
+
+    /**
+     * Run [action] on the browser now when it is ready, else the moment its
+     * own blank page has loaded. Should that page never say so, a timer lets
+     * the waiting go anyway: nothing waits on a browser for good.
+     */
+    private fun whenReady(action: () -> Unit) {
+        val runNow = synchronized(readyLock) {
+            if (blankDone) true else { waiting += action; false }
+        }
+        if (runNow) {
+            action()
+            return
+        }
+        Timer(READY_FALLBACK_MS) {
+            val due = synchronized(readyLock) { if (blankDone) emptyList() else { blankDone = true; waiting.toList().also { waiting.clear() } } }
+            if (due.isNotEmpty()) DebugLog.log("BROWSER", "a browser's blank page never finished; going on after $READY_FALLBACK_MS ms")
+            due.forEach { it() }
+        }.apply { isRepeats = false }.start()
+    }
+
+    override fun load(url: String) {
+        loading = true
+        ownLoad = url
+        whenReady { browser.loadURL(url) }
+    }
+
+    override fun evaluateJavascript(script: String, callback: (String?) -> Unit) {
+        val id = evalIds.incrementAndGet()
+        evalCallbacks[id] = callback
+        // Evaluated as a WebView evaluates it — the script's completion value, as JSON text, and
+        // "null" when it ends in nothing or throws; a promise is awaited first, so a fetch reads back.
+        val wrapped = """(function(){Promise.resolve().then(function(){return eval(${JSONObject.quote(script)});}).then(function(r){
+cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.stringify(r)}),persistent:false,onSuccess:function(){},onFailure:function(){}});
+},function(e){cefQuery({request:JSON.stringify({__eval:$id,value:null}),persistent:false,onSuccess:function(){},onFailure:function(){}});});})()"""
+        whenReady { if (!destroyed) browser.executeJavaScript(wrapped, browser.url, 0) }
+        // A page that never answers must not hold the ask for good.
+        Timer(EVAL_TIMEOUT_MS) {
+            evalCallbacks.remove(id)?.let { left -> SwingUtilities.invokeLater { left(null) } }
+        }.apply { isRepeats = false }.start()
+    }
+
+    override fun currentUrl(): String? = browser.url?.takeIf { it.isNotBlank() }
+
+    /** What the policy asked for, else the engine's own. Asking for the engine's own clears an override. */
+    override var userAgent: String
+        get() = uaOverride ?: engine.defaultUserAgent
+        set(value) {
+            uaOverride = value.trim().takeIf { it.isNotBlank() && it != engine.defaultUserAgent }
+            // With nothing to override, the page sees Chromium as it is again. The next load applies
+            // it too, so a browser still coming up misses nothing.
+            whenReady { overrideUserAgent(browser, uaOverride ?: engine.defaultUserAgent) }
+        }
+
+    /**
+     * Through DevTools, which changes what the page's navigator says as well
+     * as the header: a header rule alone leaves navigator.userAgent as it was,
+     * which is how a site tells.
+     */
+    private fun overrideUserAgent(b: CefBrowser, ua: String) {
+        runCatching { b.devToolsClient?.executeDevToolsMethod("Emulation.setUserAgentOverride", JSONObject().put("userAgent", ua).toString()) }
+    }
+
+    override fun close() = destroy()
+
+    override fun destroy() {
+        destroyed = true
+        listener = null
+        synchronized(readyLock) { waiting.clear() }
+        evalCallbacks.keys.toList().forEach { id -> evalCallbacks.remove(id)?.invoke(null) }
+        runCatching { browser.close(true) }
+        runCatching { client.dispose() }
+        DebugLog.log("BROWSER", "a hidden browser was released")
+    }
+
+    companion object {
+        const val EVAL_TIMEOUT_MS = 20_000
+
+        /** How long a new browser's blank page is given to load before what waits for it goes anyway. */
+        const val READY_FALLBACK_MS = 3_000
+
+        /**
+         * A load error as Android numbers them (WebViewClient's constants),
+         * as far as Chromium's names reach; the rest are "unknown".
+         */
+        fun androidCode(code: CefLoadHandler.ErrorCode): Int = when (code) {
+            CefLoadHandler.ErrorCode.ERR_NAME_NOT_RESOLVED -> -2                    // ERROR_HOST_LOOKUP
+            CefLoadHandler.ErrorCode.ERR_CONNECTION_REFUSED -> -6                   // ERROR_CONNECT
+            CefLoadHandler.ErrorCode.ERR_TIMED_OUT -> -8                            // ERROR_TIMEOUT
+            CefLoadHandler.ErrorCode.ERR_CONNECTION_RESET,
+            CefLoadHandler.ErrorCode.ERR_CONNECTION_CLOSED -> -7                    // ERROR_IO
+            CefLoadHandler.ErrorCode.ERR_INTERNET_DISCONNECTED -> -2                  // a WebView with no network says host lookup
+            CefLoadHandler.ErrorCode.ERR_SSL_PROTOCOL_ERROR,
+            CefLoadHandler.ErrorCode.ERR_CERT_COMMON_NAME_INVALID -> -11             // ERROR_FAILED_SSL_HANDSHAKE
+            else -> -1                                                              // ERROR_UNKNOWN
+        }
+    }
+}

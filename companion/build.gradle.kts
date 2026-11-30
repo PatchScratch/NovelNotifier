@@ -40,15 +40,44 @@ dependencies {
     // port of Readium's parser, both published to ~/.m2 by the app's build.
     implementation("com.patchscratch.novelnotifier:shared-jvm:0.1.0-SNAPSHOT")
     implementation("org.readium.kotlin-toolkit:readium-streamer:3.4.0-jvm1")
+    // The embedded browser (Batch 7e), the desktop-spike's Chromium 152. The
+    // natives are NOT bundled: on the first start jcefmaven fetches them
+    // (~100 MB) from Maven Central and unpacks them under the cache dir, so
+    // the installer stays small and Chromium can be updated without a new
+    // app release (Wayne, 2026-11-29). BrowserEngine shows that as it happens.
+    implementation("me.friwi:jcefmaven:152.0.6")
 }
 
 tasks.test {
     useJUnit()
 }
 
+// JCEF reaches into AWT: JAWT for a browser's native window, JOGL for the
+// off-screen component. JDK 16+ needs these opened and exported, and without
+// them Chromium cannot start (the list is the desktop-spike's).
+val JCEF_JVM_ARGS = listOf(
+    "--add-exports", "java.base/java.lang=ALL-UNNAMED",
+    "--add-exports", "java.desktop/sun.awt=ALL-UNNAMED",
+    "--add-exports", "java.desktop/sun.java2d=ALL-UNNAMED",
+    "--add-opens", "java.desktop/sun.awt=ALL-UNNAMED",
+)
+
+// A development check of the hidden browser with no window (needs Chromium's
+// natives — the app's first start fetches them under its cache directory):
+//   ./gradlew browserCheck --args="/home/you/.cache/novelnotifier/companion http://127.0.0.1:8765/"
+// It is not a test: it loads one page, prints what came back, and exits.
+tasks.register<JavaExec>("browserCheck") {
+    group = "verification"
+    description = "Loads a page in a hidden off-screen browser and prints what the page gave back."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.patchscratch.novelnotifier.companion.BrowserCheckKt")
+    jvmArgs(JCEF_JVM_ARGS)
+}
+
 compose.desktop {
     application {
         mainClass = "com.patchscratch.novelnotifier.companion.MainKt"
+        jvmArgs += JCEF_JVM_ARGS
         nativeDistributions {
             // Linux is the priority target (Wayne's desktop). Msi/Exe are
             // built from a Windows machine later — jpackage cannot produce
@@ -64,7 +93,10 @@ compose.desktop {
             // java.net.http.HttpClient (the API client) lives in java.net.http —
             // jlink trimming dropped it silently (NoClassDefFoundError at
             // connect time in the 0.1.1 AppImage); pin it explicitly (the MODULE is java.net.http; jdk.httpclient does not exist).
-            modules("java.net.http")
+            // java.logging is what JCEF logs through; the rest of what the
+            // browser and the shared module need has to be established before
+            // the next package is built (the list predates both).
+            modules("java.net.http", "java.logging")
             linux {
                 // Rendered from art/shiba-app-icon.svg (ImageMagick) — keep
                 // the PNG in-tree so packaging never needs the SVG toolchain.

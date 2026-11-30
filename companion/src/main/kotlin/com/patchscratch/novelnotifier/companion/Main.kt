@@ -115,6 +115,10 @@ class AppState {
     // Made at once, not on first use: from the first moment it hears every
     // write of a translation or a lock file, as the phone's journal does.
     val localSync = LocalSync(File(System.getProperty("user.home"), ".novelnotifier-desktop"), local, localLocks)
+    // The embedded browser (Batch 7e): Chromium brought up on the first start
+    // — a download then — and SiteClient's platform on it once it is.
+    val browser: BrowserEngine by lazy { BrowserEngine(File(System.getProperty("user.home"), ".cache/novelnotifier/companion")) }
+    val web: JcefPlatform by lazy { JcefPlatform(browser) }
     // The conflict copy being compared, in the lock files; null when no dialog is up.
     var localCompare by mutableStateOf<CompareRequest?>(null)
     // The translated paragraph being corrected, in the open chapter; null when no dialog is up.
@@ -1179,79 +1183,134 @@ fun SuggestionsPanel(state: AppState, onDismiss: () -> Unit) {
 
 // ---------------------------------------------------------------- window
 
+/**
+ * What is happening with the embedded browser, told only while something
+ * is: the download of the first start, or a failure that a retry may mend.
+ * Nothing is blocked — everything that needs no browser works meanwhile.
+ */
+@Composable
+private fun BrowserBanner(state: AppState) {
+    val browserState by state.browser.state.collectAsState()
+    val shown = when (val s = browserState) {
+        BrowserState.Ready -> null
+        is BrowserState.Preparing -> Triple(
+            "Embedded browser: ${s.phase}${s.fraction?.let { " — ${(it * 100).toInt()}%" } ?: "…"}. This computer's library works meanwhile.",
+            s.fraction, false
+        )
+        is BrowserState.Failed -> Triple("The embedded browser could not start: ${s.reason.take(160)}", null, true)
+    } ?: return
+    Surface(tonalElevation = 6.dp, color = if (shown.third) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(shown.first, style = MaterialTheme.typography.bodySmall)
+            if (shown.third) {
+                TextButton(onClick = { state.browser.prepare() }, contentPadding = PaddingValues(0.dp)) { Text("Try again") }
+            } else {
+                val fraction = shown.second
+                if (fraction != null) {
+                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun App(state: AppState) {
+    // The embedded browser is brought up at the start: a download the first
+    // time, told by the banner; SiteClient's platform stands on it from then on.
+    LaunchedEffect(state.browser) {
+        com.patchscratch.novelnotifier.SiteClient.initialize(state.web)
+        state.browser.prepare()
+    }
+    val browserState by state.browser.state.collectAsState()
+    LaunchedEffect(browserState) {
+        if (browserState == BrowserState.Ready) {
+            state.browser.readDefaultUserAgent()
+            BrowserSmoke.maybeRun(state.web)
+        }
+    }
     MaterialTheme(colorScheme = lightColorScheme()) {
-        // The desktop's own library stands on its own — with or without a phone.
-        if (state.localView) {
-            LocalLibraryPane(state)
-            return@MaterialTheme
+        Box(Modifier.fillMaxSize()) {
+            AppBody(state)
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
         }
-        if (state.api == null || state.status == null) {
-            ConnectScreen(state)
-            return@MaterialTheme
-        }
-        val connected = state.status
-        // First library load.
-        LaunchedEffect(state.api) {
-            val id = state.config.libraryId.ifBlank {
-                connected?.libraries?.firstOrNull()?.id ?: "default"
-            }
-            if (state.data == null) loadLibrary(state, id)
-        }
+    }
+}
 
-        Scaffold(
-            topBar = {
-                Surface(tonalElevation = 3.dp) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            "NovelNotifier Companion — ${connected?.device ?: ""} (v${connected?.appVersion ?: "?"})",
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                        if (state.busy) {
-                            Spacer(Modifier.width(8.dp))
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        }
-                        // The message takes whatever is left and ellipsizes —
-                        // the action buttons stay pinned right and visible at
-                        // any window width (Disconnect used to get pushed out
-                        // by long status text).
-                        Text(
-                            state.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                            modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
-                        )
-                        OutlinedButton(onClick = { state.showSuggestions = true }) { Text("Merge suggestions") }
-                        TextButton(onClick = { state.localView = true }) { Text("This computer") }
-                        ScaleMenu(state)
-                        IconButton(onClick = { state.data?.library?.let { loadLibrary(state, it.id) } }) {
-                            Icon(Icons.Filled.Refresh, "Refresh")
-                        }
-                        TextButton(onClick = {
-                            state.api = null; state.status = null; state.data = null
-                            state.selection = emptySet(); state.detailId = null
-                        }) { Text("Disconnect") }
+/** The screens; the browser banner sits over them at the bottom. */
+@Composable
+private fun AppBody(state: AppState) {
+    // The desktop's own library stands on its own — with or without a phone.
+    if (state.localView) {
+        LocalLibraryPane(state)
+        return
+    }
+    if (state.api == null || state.status == null) {
+        ConnectScreen(state)
+        return
+    }
+    val connected = state.status
+    // First library load.
+    LaunchedEffect(state.api) {
+        val id = state.config.libraryId.ifBlank {
+            connected?.libraries?.firstOrNull()?.id ?: "default"
+        }
+        if (state.data == null) loadLibrary(state, id)
+    }
+
+    Scaffold(
+        topBar = {
+            Surface(tonalElevation = 3.dp) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        "NovelNotifier Companion — ${connected?.device ?: ""} (v${connected?.appVersion ?: "?"})",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    if (state.busy) {
+                        Spacer(Modifier.width(8.dp))
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     }
+                    // The message takes whatever is left and ellipsizes —
+                    // the action buttons stay pinned right and visible at
+                    // any window width (Disconnect used to get pushed out
+                    // by long status text).
+                    Text(
+                        state.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+                    )
+                    OutlinedButton(onClick = { state.showSuggestions = true }) { Text("Merge suggestions") }
+                    TextButton(onClick = { state.localView = true }) { Text("This computer") }
+                    ScaleMenu(state)
+                    IconButton(onClick = { state.data?.library?.let { loadLibrary(state, it.id) } }) {
+                        Icon(Icons.Filled.Refresh, "Refresh")
+                    }
+                    TextButton(onClick = {
+                        state.api = null; state.status = null; state.data = null
+                        state.selection = emptySet(); state.detailId = null
+                    }) { Text("Disconnect") }
                 }
             }
-        ) { padding ->
-            Row(Modifier.fillMaxSize().padding(padding)) {
-                ShelvesPane(state, Modifier.width(260.dp))
-                SeriesListPane(state, Modifier.weight(1f))
-                if (state.detailId != null) {
-                    DetailPane(state, Modifier.width(400.dp))
-                }
+        }
+    ) { padding ->
+        Row(Modifier.fillMaxSize().padding(padding)) {
+            ShelvesPane(state, Modifier.width(260.dp))
+            SeriesListPane(state, Modifier.weight(1f))
+            if (state.detailId != null) {
+                DetailPane(state, Modifier.width(400.dp))
             }
-            if (state.showSuggestions) {
-                SuggestionsPanel(state) { state.showSuggestions = false }
-            }
+        }
+        if (state.showSuggestions) {
+            SuggestionsPanel(state) { state.showSuggestions = false }
         }
     }
 }
@@ -1284,7 +1343,7 @@ fun main() {
         Window(
             title = "NovelNotifier Companion $APP_VERSION",
             state = windowState,
-            onCloseRequest = { exitApplication() },
+            onCloseRequest = { state.browser.shutdown(); exitApplication() },
             // The TASKBAR shows the WINDOW's icon (_NET_WM_ICON on Linux) —
             // without this the dock falls back to the generic Java mark even
             // though the menu entry carries the right one (live report,

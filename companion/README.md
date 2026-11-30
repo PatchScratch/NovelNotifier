@@ -79,6 +79,32 @@ cd readium-jvm && ./gradlew publishToMavenLocal && cd ..
 cd companion && ./gradlew run
 ```
 
+## The embedded browser
+
+The companion ships without a browser engine. On its first start it
+fetches Chromium (about 100 MB from Maven Central; 360 MB unpacked) into
+`~/.cache/novelnotifier/companion/`, and a banner at the bottom of the
+window says how that is going — the app works meanwhile, and everything
+that needs no browser is unaffected. A later version of Chromium comes
+the same way, without a new app release. If the download fails, the
+banner says so and offers **Try again**.
+
+The browser is the desktop's counterpart of the app's headless WebView:
+a page is loaded and read with nothing on the screen, behind the same
+`WebSession` interface and the same queue, pacing and Cloudflare rules as
+the phone (`SiteClient`, shared). No site is wired to it on the desktop
+yet; this is the engine they will use.
+
+Developers can see it work without a window:
+
+```bash
+python3 -m http.server 8765 --directory some/folder   # a page and a file named "probe"
+./gradlew browserCheck --args="$HOME/.cache/novelnotifier/companion http://127.0.0.1:8765/"
+```
+
+It loads the page in a hidden browser, prints what came back (title,
+User-Agent, a script's value, a fetch) and exits.
+
 ## Install / run (Linux)
 
 **AppImage is the preferred package** (Wayne, 2026-11-02). Build it with one
@@ -156,6 +182,12 @@ ported Readium parser from `~/.m2`, as `shared-jvm` and `readium-*:3.4.0-jvm1`:
 - `LocalSync.kt` — the desktop's end of two-way sync with the phone: the
   list of what the phone has not taken, the journal, and the taking of the
   phone's changes by the shared rules (tested against a scripted phone).
+- `BrowserEngine.kt` — Chromium for this process: brought up at the start,
+  the natives downloaded on the first, its state told to the banner.
+- `JcefPlatform.kt` — `WebPlatform`/`WebSession` on the engine: a hidden,
+  off-screen browser per site, driven from the Swing thread.
+- `BrowserSmoke.kt` — a development check, run only with
+  `-Dnovelnotifier.browserSmoke=<url>`.
 - `LocalLockPane.kt` — their editor; `LocalComparePane.kt` — comparing and
   merging a conflict copy.
 - `Main.kt` — Compose Desktop UI.
