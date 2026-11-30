@@ -109,6 +109,10 @@ companion's connect screen. The pairing config is saved locally under
 `~/.novelnotifier-companion.json` (host, token, the last library and the
 Size setting; never synced).
 
+Writing your own client? The API's JSON is UTF-8 and a request must say so
+in its Content-Type (`application/json; charset=utf-8`): the phone's server
+reads a body as US-ASCII otherwise, and a Japanese name arrives as `?`.
+
 ## Size
 
 The UI is drawn at the desktop's scale. On Linux, Java scales its windows
