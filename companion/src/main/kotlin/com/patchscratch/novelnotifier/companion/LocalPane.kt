@@ -1,5 +1,6 @@
 package com.patchscratch.novelnotifier.companion
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,6 +97,21 @@ fun readLocalChapter(state: AppState, index: Int) {
     })
 }
 
+/** A chapter in reading order: each picture right before the paragraph the book anchors it to. */
+private sealed interface ReadingBlock {
+    data class Picture(val bitmap: ImageBitmap) : ReadingBlock
+    data class Paragraph(val text: String) : ReadingBlock
+}
+
+private fun readingBlocks(chapter: LocalLibrary.Chapter): List<ReadingBlock> = buildList {
+    chapter.paragraphs.forEachIndexed { i, text ->
+        chapter.images.filter { it.first == i }.forEach { add(ReadingBlock.Picture(it.second)) }
+        add(ReadingBlock.Paragraph(text))
+    }
+    // A page of nothing but pictures — a cover page — shows them where they are anchored.
+    if (chapter.paragraphs.isEmpty()) chapter.images.forEach { add(ReadingBlock.Picture(it.second)) }
+}
+
 /**
  * The desktop's own library (Batch 7b): the books in the chosen folder, the
  * chapters of the one picked, and the chapter in a scroll reader — the
@@ -150,19 +168,32 @@ fun LocalLibraryPane(state: AppState) {
                 LazyColumn {
                     items(state.localBooks, key = { it.path }) { book ->
                         val picked = book.path == state.localBook?.path
-                        Column(
-                            Modifier.fillMaxWidth()
+                        // The cover is decoded once per book and kept; a book without one shows a blank.
+                        val cover by produceState<ImageBitmap?>(null, book.path) {
+                            value = withContext(Dispatchers.IO) { state.local.cover(book) }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
                                 .background(if (picked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
                                 .clickable { openLocalBook(state, book) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                listOfNotNull(book.author.takeIf { it.isNotBlank() }, "${book.chapters} chapters").joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
+                            Box(Modifier.size(44.dp, 60.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                cover?.let {
+                                    Image(bitmap = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(book.author.takeIf { it.isNotBlank() }, "${book.chapters} chapters").joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -221,20 +252,30 @@ fun LocalLibraryPane(state: AppState) {
                     // Each chapter starts at its top.
                     val listState = rememberLazyListState()
                     LaunchedEffect(doc.href, state.localIndex) { listState.scrollToItem(0) }
-                    val paragraphs = remember(doc) { EpubServing.paragraphs(doc.text) }
                     val title = remember(doc) { EpubServing.titleOf(doc.text) }
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 32.dp, vertical = 20.dp)) {
-                        item {
-                            Text(
-                                title.ifBlank { state.localChapters.getOrNull(state.localIndex)?.first.orEmpty() },
-                                style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 16.dp)
-                            )
-                        }
-                        items(paragraphs) { p ->
-                            Text(
-                                p, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
-                                modifier = Modifier.padding(bottom = 12.dp)
-                            )
+                    val blocks = remember(doc) { readingBlocks(doc) }
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        // A picture keeps its own size until it is wider than the reader.
+                        val room = maxWidth
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 32.dp, vertical = 20.dp)) {
+                            item {
+                                Text(
+                                    title.ifBlank { state.localChapters.getOrNull(state.localIndex)?.first.orEmpty() },
+                                    style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 16.dp)
+                                )
+                            }
+                            items(blocks) { block ->
+                                when (block) {
+                                    is ReadingBlock.Picture -> Image(
+                                        bitmap = block.bitmap, contentDescription = null, contentScale = ContentScale.Fit,
+                                        modifier = Modifier.widthIn(max = room).heightIn(max = 640.dp).padding(bottom = 12.dp)
+                                    )
+                                    is ReadingBlock.Paragraph -> Text(
+                                        block.text, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
+                                        modifier = Modifier.padding(bottom = 12.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

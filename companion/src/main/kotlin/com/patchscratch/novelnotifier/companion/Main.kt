@@ -89,7 +89,7 @@ class AppState {
     var localBook by mutableStateOf<LocalLibrary.Book?>(null)
     var localChapters by mutableStateOf<List<Pair<String, String>>>(emptyList())
     var localIndex by mutableStateOf(0)
-    var localDoc by mutableStateOf<com.patchscratch.novelnotifier.EpubServing.ChapterDocument?>(null)
+    var localDoc by mutableStateOf<LocalLibrary.Chapter?>(null)
     val local by lazy { LocalLibrary(File(System.getProperty("user.home"), ".novelnotifier-desktop")) }
 }
 

@@ -24,7 +24,14 @@ class LocalLibraryTest {
 
     private val ch1 = """<?xml version="1.0" encoding="utf-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><head><title>One &amp; Only</title></head>
-<body><p>First paragraph.</p><p>Second paragraph.</p></body></html>"""
+<body>
+<p>First paragraph.</p>
+<img src="../images/01.jpg" alt="art one"/>
+<p>Second paragraph.</p>
+<img src="../images/02.png" alt="art two"/>
+<img src="https://example.com/remote.jpg" alt="remote"/>
+<img src="../images/missing.gif" alt="missing"/>
+</body></html>"""
 
     private val ch2 = """<?xml version="1.0" encoding="utf-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Two</title></head><body><p>Only one.</p></body></html>"""
@@ -45,9 +52,13 @@ class LocalLibraryTest {
 <dc:identifier id="uid">urn:uuid:12345678-1234-1234-1234-567812345678</dc:identifier>
 <dc:title>$title</dc:title><dc:creator>$author</dc:creator><dc:language>en</dc:language>
 <meta property="dcterms:modified">2026-11-29T00:00:00Z</meta>
+<meta name="cover" content="coverimg"/>
 </metadata>
 <manifest>
 <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="coverimg" href="images/cover.png" media-type="image/png"/>
+<item id="i1" href="images/01.jpg" media-type="image/jpeg"/>
+<item id="i2" href="images/02.png" media-type="image/png"/>
 <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
 <item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>
 </manifest>
@@ -70,7 +81,44 @@ class LocalLibraryTest {
             put("OEBPS/nav.xhtml", nav)
             put("OEBPS/text/ch1.xhtml", ch1)
             put("OEBPS/text/ch2.xhtml", ch2)
+            putBytes(zip, "OEBPS/images/cover.png", png(120, 180, 60, 120, 200))
+            putBytes(zip, "OEBPS/images/01.jpg", png(64, 64, 200, 60, 60))
+            putBytes(zip, "OEBPS/images/02.png", png(64, 64, 60, 170, 60))
         }
+    }
+
+    private fun putBytes(zip: ZipOutputStream, path: String, bytes: ByteArray) {
+        zip.putNextEntry(ZipEntry(path)); zip.write(bytes); zip.closeEntry()
+    }
+
+    /** A plain RGB PNG of one colour — enough for a decoder, harmless to commit. */
+    private fun png(w: Int, h: Int, r: Int, g: Int, b: Int): ByteArray {
+        fun chunk(kind: String, data: ByteArray): ByteArray {
+            val crc = CRC32().apply { update(kind.toByteArray()); update(data) }.value
+            val out = java.io.ByteArrayOutputStream()
+            java.io.DataOutputStream(out).use { it.writeInt(data.size); it.write(kind.toByteArray()); it.write(data); it.writeInt(crc.toInt()) }
+            return out.toByteArray()
+        }
+        val raw = ByteArray((w * 3 + 1) * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            raw[y * (w * 3 + 1) + 1 + x * 3] = r.toByte(); raw[y * (w * 3 + 1) + 2 + x * 3] = g.toByte(); raw[y * (w * 3 + 1) + 3 + x * 3] = b.toByte()
+        }
+        val header = java.io.ByteArrayOutputStream().apply {
+            java.io.DataOutputStream(this).use { it.writeInt(w); it.writeInt(h); it.writeByte(8); it.writeByte(2); it.writeByte(0); it.writeByte(0); it.writeByte(0) }
+        }.toByteArray()
+        // The whole stream, flushed to its end: a single deflate() call can stop short,
+        // which Skia forgives and ImageIO — the cover service's decoder — does not.
+        val deflater = java.util.zip.Deflater().apply { setInput(raw); finish() }
+        val packed = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(4096)
+        while (!deflater.finished()) {
+            val n = deflater.deflate(buffer)
+            packed.write(buffer, 0, n)
+        }
+        deflater.end()
+        val compressed = packed.toByteArray()
+        return byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) +
+            chunk("IHDR", header) + chunk("IDAT", compressed) + chunk("IEND", ByteArray(0))
     }
 
     @Test
@@ -115,10 +163,28 @@ class LocalLibraryTest {
         val doc = library.chapter(book, 0) ?: error("chapter 0 missing")
         assertEquals("OEBPS/text/ch1.xhtml", doc.href)
         assertEquals("One & Only", EpubServing.titleOf(doc.text))
-        assertEquals(listOf("First paragraph.", "Second paragraph."), EpubServing.paragraphs(doc.text))
+        assertEquals(listOf("First paragraph.", "Second paragraph."), doc.paragraphs)
         // the fragment href reads the spine resource it anchors in
         assertEquals("OEBPS/text/ch2.xhtml", library.chapter(book, 1)?.href)
         assertNull(library.chapter(book, 2))
+    }
+
+    @Test
+    fun illustrationsAnchorWhereTheBookPutsThemAndTheCoverDecodes() = runBlocking {
+        val folder = temporaryFolder.newFolder("books")
+        writeEpub(File(folder, "book.epub"), "A Book", "")
+        val library = LocalLibrary(temporaryFolder.newFolder("home"))
+        val book = library.scan(folder).added.single()
+
+        // one picture after the first paragraph, one after the last: both before paragraph 1,
+        // and the remote and the missing picture are left out
+        val one = library.chapter(book, 0)!!
+        assertEquals(listOf(1, 1), one.images.map { it.first })
+        assertEquals(64, one.images[0].second.width)
+        // the book's cover keeps its size under the list's bound, and is decoded once
+        val cover = library.cover(book) ?: error("no cover")
+        assertEquals(120, cover.width); assertEquals(180, cover.height)
+        assertTrue(cover === library.cover(book))
     }
 
     @Test

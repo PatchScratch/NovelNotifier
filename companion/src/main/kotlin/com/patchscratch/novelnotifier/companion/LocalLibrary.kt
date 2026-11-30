@@ -1,16 +1,21 @@
 package com.patchscratch.novelnotifier.companion
 
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.patchscratch.novelnotifier.EpubServing
 import com.patchscratch.novelnotifier.TranslationEdits
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import org.jetbrains.skia.Image
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.services.coverFitting
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.http.DefaultHttpClient
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.DefaultPublicationParser
+import java.awt.Dimension
 import java.io.File
 
 /**
@@ -37,12 +42,25 @@ class LocalLibrary(private val home: File) {
     /** What a [scan] found: the books it added, and the files it could not open. */
     data class Scan(val added: List<Book>, val failed: List<String>)
 
+    /**
+     * A chapter as the reader shows it: its document, its paragraphs, and its
+     * illustrations where they anchor — each before the paragraph the book
+     * places it before, as the phone's reader shows them.
+     */
+    data class Chapter(
+        val href: String,
+        val text: String,
+        val paragraphs: List<String>,
+        val images: List<Pair<Int, ImageBitmap>>
+    )
+
     private val httpClient by lazy { DefaultHttpClient() }
     private val retriever by lazy { AssetRetriever(httpClient) }
     private val opener by lazy {
         PublicationOpener(DefaultPublicationParser(httpClient, retriever, null, emptyList()))
     }
     private val opened = HashMap<String, Publication>()
+    private val covers = HashMap<String, ImageBitmap>()
     private val opening = Mutex()
     private val indexLock = Any()
 
@@ -93,16 +111,36 @@ class LocalLibrary(private val home: File) {
         return EpubServing.chapterList(pub)
     }
 
-    /** A chapter's document — its in-book href and its text. */
-    suspend fun chapter(book: Book, index: Int): EpubServing.ChapterDocument? {
-        val pub = open(book.file) ?: return null
-        return EpubServing.chapterDocument(pub, EpubServing.chapterList(pub), index)
+    /** The chapter at [index]: its document, and the pictures in it, decoded. */
+    suspend fun chapter(book: Book, index: Int): Chapter? = opening.withLock {
+        val pub = openLocked(book.file) ?: return@withLock null
+        val doc = EpubServing.chapterDocument(pub, EpubServing.chapterList(pub), index) ?: return@withLock null
+        val paragraphs = EpubServing.paragraphs(doc.text)
+        val images = EpubServing.illustrations(EpubServing.bodyOf(doc.text), doc.href, paragraphs.size).mapNotNull { ref ->
+            val bytes = EpubServing.bytesByHref(pub, ref.href) ?: return@mapNotNull null
+            runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()?.let { ref.paragraph to it }
+        }
+        Chapter(doc.href, doc.text, paragraphs, images)
     }
 
-    private suspend fun open(file: File): Publication? = opening.withLock {
+    /**
+     * The book's cover, scaled down once for a list; null when the book has
+     * none or it will not decode. Kept for the session.
+     */
+    suspend fun cover(book: Book): ImageBitmap? = opening.withLock {
+        covers[book.path]?.let { return it }
+        val pub = openLocked(book.file) ?: return@withLock null
+        runCatching { pub.coverFitting(Dimension(240, 360))?.toComposeImageBitmap() }.getOrNull()
+            ?.also { covers[book.path] = it }
+    }
+
+    private suspend fun open(file: File): Publication? = opening.withLock { openLocked(file) }
+
+    /** The caller holds [opening]: the mutex is not reentrant. */
+    private suspend fun openLocked(file: File): Publication? {
         opened[file.absolutePath]?.let { return it }
-        val asset = runCatching { retriever.retrieve(file).getOrNull() }.getOrNull() ?: return@withLock null
-        runCatching { opener.open(asset, allowUserInteraction = false).getOrNull() }.getOrNull()
+        val asset = runCatching { retriever.retrieve(file).getOrNull() }.getOrNull() ?: return null
+        return runCatching { opener.open(asset, allowUserInteraction = false).getOrNull() }.getOrNull()
             ?.also { opened[file.absolutePath] = it }
     }
 
