@@ -643,6 +643,7 @@ fun LocalLibraryPane(state: AppState) {
         }
     }
     if (state.localLocksOpen) LocalLockFilesEditor(state)
+    state.localCompare?.let { LocalCompareDialog(state) }
     state.localEditing?.let { CorrectTranslationDialog(state, it) }
 }
 

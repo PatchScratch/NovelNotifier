@@ -60,6 +60,12 @@ no phone involved: **This computer's library** on the connect screen, or
   it does not have, a site chapter (this computer has none) — is said in
   the status line and left alone; nothing is ever deleted or created by a
   sync. The first sync announces everything this computer already has.
+- When a sync keeps an older copy of a lock file beside the newer one
+  (two edited prompts), **Translation files…** says so and **Compare…**
+  puts the two side by side. The result field starts from what a line
+  merge makes of them; save it as you like, or keep the file and discard
+  the copy. Either way the copy goes — it was kept for that look — and a
+  change here is handed to the phone by the next sync.
 - The index is `~/.novelnotifier-desktop/library.json`; the folder is kept
   in the companion's config.
 
@@ -150,7 +156,8 @@ ported Readium parser from `~/.m2`, as `shared-jvm` and `readium-*:3.4.0-jvm1`:
 - `LocalSync.kt` — the desktop's end of two-way sync with the phone: the
   list of what the phone has not taken, the journal, and the taking of the
   phone's changes by the shared rules (tested against a scripted phone).
-- `LocalLockPane.kt` — their editor.
+- `LocalLockPane.kt` — their editor; `LocalComparePane.kt` — comparing and
+  merging a conflict copy.
 - `Main.kt` — Compose Desktop UI.
 - `UiScale.kt` — how large the UI is drawn (unit-tested).
 - `src/test/` — contract tests against a fake phone server.

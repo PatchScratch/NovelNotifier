@@ -57,4 +57,50 @@ class LocalLockFilesTest {
         assertEquals(1, locks.conflictCopies(key).size)
         assertTrue(locks.conflictCopies("").isEmpty())
     }
+
+    @Test
+    fun aConflictCopyIsNamedByItsFileAndTimeAndMergesByTheRules() {
+        val home = temporaryFolder.newFolder("home")
+        val locks = LocalLockFiles(home)
+        // the name says which file, and when
+        assertEquals("prompt.txt", LocalLockFiles.fileOf("prompt.conflict-20261130-120000.txt"))
+        assertEquals("glossary.txt", LocalLockFiles.fileOf("glossary.conflict-20261130-120000-2.txt"))
+        val kept = LocalLockFiles.keptAt("glossary.conflict-20261130-120000-2.txt")
+        assertEquals("2026-11-30 12:00:00", java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(kept!!)))
+        assertEquals(null, LocalLockFiles.keptAt("glossary.txt"))
+
+        // a glossary: the copy's lines that ours lacks join at the end — and a line deleted here stays out
+        locks.write("", LockFiles.GLOSSARY, "a\nb")
+        locks.write("", LockFiles.GLOSSARY, "a")
+        val copy = File(home, "xlate/glossary.conflict-20261130-120000.txt").apply { writeText("a\nb\nc") }
+        assertEquals("a\nc", locks.mergedText("", LockFiles.GLOSSARY, copy))
+        // a prompt is a whole file: the current text is what stands
+        locks.write("", LockFiles.PROMPT, "ours")
+        val older = File(home, "xlate/prompt.conflict-20261130-120000.txt").apply { writeText("theirs") }
+        assertEquals("ours", locks.mergedText("", LockFiles.PROMPT, older))
+    }
+
+    @Test
+    fun resolvingACopyWritesTheResultOrKeepsTheFileAndTheCopyGoes() {
+        val home = temporaryFolder.newFolder("home")
+        val locks = LocalLockFiles(home)
+        locks.write("", LockFiles.GLOSSARY, "a")
+        val glossary = File(home, "xlate/glossary.conflict-20261130-120000.txt").apply { writeText("a\nz") }
+        locks.write("", LockFiles.PROMPT, "ours")
+        val prompt = File(home, "xlate/prompt.conflict-20261130-120000.txt").apply { writeText("theirs") }
+        assertEquals(2, locks.conflictCopies("").size)
+
+        // the result as written, then the copy is gone and the write was noted (the revision moved)
+        val before = locks.revision
+        locks.resolve("", LockFiles.GLOSSARY, glossary, "a\nz")
+        assertEquals("a\nz", locks.read("", LockFiles.GLOSSARY))
+        assertFalse(glossary.exists())
+        // noted, so an open editor reloads and the sync hands the result to the phone
+        assertTrue(locks.revision > before)
+        // null keeps the file as it stands
+        locks.resolve("", LockFiles.PROMPT, prompt, null)
+        assertEquals("ours", locks.read("", LockFiles.PROMPT))
+        assertFalse(prompt.exists())
+        assertTrue(locks.conflictCopies("").isEmpty())
+    }
 }

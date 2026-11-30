@@ -115,6 +115,8 @@ class AppState {
     // Made at once, not on first use: from the first moment it hears every
     // write of a translation or a lock file, as the phone's journal does.
     val localSync = LocalSync(File(System.getProperty("user.home"), ".novelnotifier-desktop"), local, localLocks)
+    // The conflict copy being compared, in the lock files; null when no dialog is up.
+    var localCompare by mutableStateOf<CompareRequest?>(null)
     // The translated paragraph being corrected, in the open chapter; null when no dialog is up.
     var localEditing by mutableStateOf<Int?>(null)
 }

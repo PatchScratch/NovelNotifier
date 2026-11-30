@@ -4,8 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.patchscratch.novelnotifier.LockFiles
+import com.patchscratch.novelnotifier.RemovedLines
 import com.patchscratch.novelnotifier.TranslationKeys
+import com.patchscratch.novelnotifier.TranslationSync
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 /**
  * The translation lock files of this computer's library: the same files the
@@ -76,8 +80,52 @@ class LocalLockFiles(home: File) {
     /** The conflict copies a layer's folder holds — the older versions sync kept beside the winners. */
     fun conflictCopies(seriesKey: String): List<File> = LockFiles.conflictCopies(LockFiles.layerDir(root, seriesKey))
 
+    // --- conflict copies: comparing and merging them is the desktop's (Wayne, 2026-11-29) ---
+    // The phone keeps an older version beside the winner of two edited lock
+    // files and says so in one line; this computer is where a person looks at
+    // the two and decides.
+
+    /**
+     * What [copy]'s file could say instead: the current text with the copy's
+     * lines that it lacks joined at its end — the sync's own line rule, so a
+     * line this computer deleted stays out — for a file that merges by lines;
+     * the current text itself for a prompt, which is a whole. What a person
+     * starts from in the compare screen; nothing is written here.
+     */
+    fun mergedText(seriesKey: String, name: String, copy: File): String {
+        val current = read(seriesKey, name)
+        val older = LockFiles.read(copy)
+        // Dated so that, where no line rule joins them, the current text is the one that stands.
+        val (winner, _) = TranslationSync.mergeLock(
+            TranslationSync.LockFile(current, 1), TranslationSync.LockFile(older, 0),
+            TranslationSync.lockRule(name), removed = RemovedLines.read(file(seriesKey, name))
+        )
+        return winner.content
+    }
+
+    /**
+     * Resolve a conflict copy: write [result] as the file's text — unless it
+     * is null, when the current text stands — then the copy goes. A person
+     * has looked, and that is what these copies were kept for; the write is
+     * noted like any other, so the phone learns of it.
+     */
+    fun resolve(seriesKey: String, name: String, copy: File, result: String?) {
+        if (result != null) write(seriesKey, name, result)
+        copy.delete()
+        revision++
+    }
+
     companion object {
         /** The lock-file key of a series of this computer's library. */
         fun keyOf(series: LocalLibrary.Series): String = TranslationKeys.librarySeries(series.id)
+
+    /** The file a conflict copy is an older version of: "prompt.conflict-20261130-120000-2.txt" → "prompt.txt". */
+    fun fileOf(copyName: String): String =
+        copyName.replace(Regex("""\.conflict-\d{8}-\d{6}(-\d+)?(?=\.[^.]+$)"""), "")
+
+    /** When a conflict copy was kept, read off its name; null when it does not say. */
+    fun keptAt(copyName: String): Long? = Regex("""\.conflict-(\d{8})-(\d{6})""").find(copyName)?.let { m ->
+        runCatching { SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).parse(m.groupValues[1] + "-" + m.groupValues[2])?.time }.getOrNull()
+    }
     }
 }

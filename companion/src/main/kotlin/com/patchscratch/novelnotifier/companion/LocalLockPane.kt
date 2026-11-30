@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.patchscratch.novelnotifier.LockFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,8 @@ fun LocalLockFilesEditor(state: AppState) {
     val locks = state.localLocks
     val seriesKey = series?.let { LocalLockFiles.keyOf(it) }.orEmpty()
 
-    Dialog(onDismissRequest = { state.localLocksOpen = false }) {
+    // Not the platform's narrow default width: six fields read better across the room this asks for.
+    Dialog(onDismissRequest = { state.localLocksOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
             Column(Modifier.width(760.dp).height(680.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -69,8 +71,9 @@ fun LocalLockFilesEditor(state: AppState) {
 
 /**
  * One line when a layer holds conflict copies: older versions a sync kept
- * beside the winners of two edited prompts. They are safe and not used;
- * comparing and merging them is the desktop's next piece (Batch 7d).
+ * beside the winners of two edited lock files. They are safe and not used;
+ * comparing and merging them is done here, on this computer (Wayne's
+ * decision, 2026-11-29), one copy at a time.
  */
 @Composable
 private fun ConflictNotice(state: AppState, seriesKey: String) {
@@ -79,12 +82,20 @@ private fun ConflictNotice(state: AppState, seriesKey: String) {
     LaunchedEffect(seriesKey, locks.revision) { copies = locks.conflictCopies(seriesKey) }
     if (copies.isEmpty()) return
     val n = copies.size
-    Text(
-        "Sync kept $n older ${if (n == 1) "copy" else "copies"} of a file here, unused (latest: ${copies.last().name}).",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.tertiary,
-        modifier = Modifier.padding(vertical = 4.dp)
-    )
+    Column {
+        Text(
+            "Sync kept $n older ${if (n == 1) "copy" else "copies"} of a file here, unused (latest: ${copies.last().name}).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+        copies.forEach { copy ->
+            TextButton(
+                onClick = { state.localCompare = CompareRequest(seriesKey, LocalLockFiles.fileOf(copy.name), copy) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) { Text("Compare ${copy.name}…", style = MaterialTheme.typography.bodySmall) }
+        }
+    }
 }
 
 /**
