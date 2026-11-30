@@ -301,20 +301,7 @@ object LocalLibraryStore {
     /** Cover files must carry a real image magic — the v1 detector saved
      *  cover.XHTML documents as "covers" (id="cover" often points at the
      *  cover PAGE), which render as gray tiles. */
-    internal fun looksLikeImage(f: File): Boolean {
-        if (!f.isFile || f.length() < 12) return false
-        return runCatching {
-            java.io.RandomAccessFile(f, "r").use { raf ->
-                ByteArray(12).also { raf.readFully(it) }
-            }
-        }.getOrNull()?.let { h ->
-            (h[0] == 0xFF.toByte() && h[1] == 0xD8.toByte()) ||                // JPEG
-                (h[0] == 0x89.toByte() && h[1] == 0x50.toByte()) ||            // PNG
-                (String(h, 0, 4) == "RIFF" && String(h, 8, 4) == "WEBP") ||    // WebP
-                String(h, 0, 3) == "GIF" ||                                    // GIF
-                (h[0] == 0x42.toByte() && h[1] == 0x4D.toByte())               // BMP
-        } ?: false
-    }
+    internal fun looksLikeImage(f: File): Boolean = com.patchscratch.novelnotifier.looksLikeImage(f)
 
     /** Cache-hit-only cover lookup — one SHA + stat, never opens an epub. */
     fun coverCached(context: Context, bookId: String): File? {

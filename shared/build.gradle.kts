@@ -90,6 +90,10 @@ kotlin {
             api("org.jetbrains.compose.material3:material3:1.9.0")
             api("org.jetbrains.compose.material:material-icons-core:1.7.3")
             api("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+            // The desktop's image engine behind CoverImage: Coil 3, as the
+            // phone's is Coil 2, with a network fetcher of its own.
+            api("io.coil-kt.coil3:coil-compose:3.6.3")
+            implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
         }
         getByName("androidMain").dependencies {
             // The same Readium types, from the artifact :app already resolves.
@@ -104,6 +108,10 @@ kotlin {
             api(libs.androidx.compose.material3)
             api("androidx.compose.material:material-icons-core")
             api("androidx.compose.material:material-icons-extended")
+            // The platform's back hook and ViewModel store, behind the shared
+            // screens' expect/actual seams; its image engine behind CoverImage.
+            api(libs.androidx.activity.compose)
+            api(libs.coil.compose)
         }
         // Tests run on the desktop target only (Android host tests stay off —
         // the plugin default): it is the stricter environment, with real

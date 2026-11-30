@@ -26,13 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -43,7 +42,9 @@ import kotlin.time.Duration.Companion.seconds
  * Cover image UI: a prefetcher that walks a queue of series, extracting
  * cover URLs from each series page (hidden WebView via SiteClient — Phase 4a
  * migration, previously its own 1dp off-screen WebView), and the CoverThumb
- * tile used everywhere covers render (grids, detail screens).
+ * tile used everywhere covers render (grids, detail screens). Shared by both
+ * apps since Batch 7f: the files come from LocalFiles' root (CoverFiles), the
+ * image engine and the placeholder are each platform's own behind seams.
  *
  * Bulk prefetch (hundreds of covers after you leave the app) lives in
  * SyncEngineService.kt, not here.
@@ -107,7 +108,7 @@ fun CoverThumb(
     // When set, tapping the thumb opens the image fullscreen (series pages).
     fullscreen: Boolean = false
 ) {
-    val context = LocalContext.current
+    val files = LocalFiles.current
     // A cached "cover" that isn't a real image (the xhtml-cover era) must
     // NOT render as a gray tile — it counts as absent, so the app's
     // default no-cover placeholder shows until a real one lands (Wayne,
@@ -119,7 +120,7 @@ fun CoverThumb(
     LaunchedEffect(seriesUrl, refreshKey) {
         local = seriesUrl.takeIf { it.isNotBlank() }?.let { su ->
             withContext(Dispatchers.IO) {
-                CoverStore.localFile(context, su)?.takeIf { LocalLibraryStore.looksLikeImage(it) }
+                CoverFiles.localFile(files, su)?.takeIf { looksLikeImage(it) }
             }
         }
     }
@@ -132,16 +133,11 @@ fun CoverThumb(
     ) {
         val model: Any? = local ?: url.takeIf { it.isNotBlank() }
         if (model != null) {
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            CoverImage(model = model, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
                 androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(R.drawable.ic_shiba_no_cover),
+                    painter = rememberVectorPainter(NoCoverArt.image),
                     contentDescription = "No cover available",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -190,9 +186,8 @@ fun CoverFullscreenDialog(model: Any, onDismiss: () -> Unit) {
                 ) { onDismiss() },
             contentAlignment = Alignment.Center
         ) {
-            AsyncImage(
+            CoverImage(
                 model = model,
-                contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().padding(16.dp)
             )
