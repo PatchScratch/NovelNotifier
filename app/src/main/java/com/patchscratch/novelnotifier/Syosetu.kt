@@ -339,7 +339,7 @@ fun syosetuEpisodeLabel(count: Int): String =
     t("$count episodes", "${count}話")
 
 /** Map a Syosetu novel to the offline-ePub title-page metadata. */
-fun SyosetuNovel.toBookMeta(): EpubStore.BookMeta = EpubStore.BookMeta(
+fun SyosetuNovel.toBookMeta(): BookMeta = BookMeta(
     title = title,
     description = story,
     type = "Web Novel (JP)・${if (isShortStory) "短編" else "連載"}",

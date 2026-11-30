@@ -99,7 +99,7 @@ fun NovelDetailScreen(
     onSetLastRead: (String, String, Boolean) -> Unit,
     onToggleNotify: () -> Unit,
     onCoverFound: (String) -> Unit,
-    onOpenReader: (chapters: List<Release>, startIndex: Int, meta: EpubStore.BookMeta?) -> Unit = { _, _, _ -> },
+    onOpenReader: (chapters: List<Release>, startIndex: Int, meta: BookMeta?) -> Unit = { _, _, _ -> },
     onBackClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -177,10 +177,10 @@ fun NovelDetailScreen(
     // Site-ToC override state (Wayne, 2026-10-20): mirrors the reader's
     // Chapter-list submenu choice; RELEASES and reader open from it.
     var tocActive by remember(novel.seriesUrl) {
-        mutableStateOf(ReaderTocStore.sourceOf(novel.seriesUrl, context) == "toc")
+        mutableStateOf(ReaderTocStore.sourceOf(novel.seriesUrl, context.filesDir) == "toc")
     }
     var tocList by remember(novel.seriesUrl) {
-        mutableStateOf(ReaderTocStore.chaptersOf(novel.seriesUrl, context))
+        mutableStateOf(ReaderTocStore.chaptersOf(novel.seriesUrl, context.filesDir))
     }
     // Offline state per row (Wayne, 2026-10-20): RELEASES shows what is
     // stored; refreshed as the list size or store changes.
@@ -204,7 +204,7 @@ fun NovelDetailScreen(
     fun storedHit(url: String, label: String): Boolean {
         if (url in storedUrls) return true
         // extnu→permalink bridge: the reader's cover hop learns the pair.
-        ReaderTocStore.mappedUrl(novel.seriesUrl, url, context)?.let {
+        ReaderTocStore.mappedUrl(novel.seriesUrl, url, context.filesDir)?.let {
             if (it in storedUrls) return true
         }
         val norm = label.trim().lowercase()
@@ -234,7 +234,7 @@ fun NovelDetailScreen(
                 // The tick's extnu link → the site permalink the reader's
                 // cover hop learned (one file read, not one per row).
                 val bridged = url.takeIf { it.isNotBlank() }
-                    ?.let { ReaderTocStore.mappedUrl(novel.seriesUrl, it, context) }
+                    ?.let { ReaderTocStore.mappedUrl(novel.seriesUrl, it, context.filesDir) }
                 val key = label.takeIf { it.isNotBlank() }?.let(::chapterKey)
                 fun matchesTick(r: Release): Boolean {
                     if (url.isNotBlank() && r.url == url) return true
@@ -273,7 +273,7 @@ fun NovelDetailScreen(
     // Title-page metadata rides along once the series page has been scraped
     // (blank fields simply drop rows); until then the reader keeps book meta.
     val bookMeta = remember(page.title, page.author, page.genres, page.tags, page.associatedNames) {
-        EpubStore.BookMeta.from(page, novel.title)
+        BookMeta.from(page, novel.title)
     }
     fun openInReader(release: Release) {
         if (release.url.isBlank()) return
@@ -556,7 +556,7 @@ fun NovelDetailScreen(
                         )
                         TextButton(onClick = {
                             val next = !tocActive
-                            ReaderTocStore.setSource(context, novel.seriesUrl, if (next) "toc" else "nu")
+                            ReaderTocStore.setSource(context.filesDir, novel.seriesUrl, if (next) "toc" else "nu")
                             tocActive = next
                         }) {
                             Text(
@@ -592,11 +592,11 @@ fun NovelDetailScreen(
                                             } else {
                                                 EpubBulkService.start(
                                                     context,
-                                                    EpubBulkService.BulkJob(
+                                                    BulkJob(
                                                         seriesTitle = novel.title,
                                                         seriesUrl = novel.seriesUrl,
                                                         chapters = active.filter { it.url !in storedUrls }
-                                                            .map { EpubBulkService.BulkChapter(it.url, it.chapter) },
+                                                            .map { BulkChapter(it.url, it.chapter) },
                                                         meta = bookMeta
                                                     )
                                                 )
@@ -609,10 +609,10 @@ fun NovelDetailScreen(
                                         showDownloads = false
                                         EpubBulkService.start(
                                             context,
-                                            EpubBulkService.BulkJob(
+                                            BulkJob(
                                                 seriesTitle = novel.title,
                                                 seriesUrl = novel.seriesUrl,
-                                                chapters = active.map { EpubBulkService.BulkChapter(it.url, it.chapter) },
+                                                chapters = active.map { BulkChapter(it.url, it.chapter) },
                                                 meta = bookMeta,
                                                 refresh = true
                                             )

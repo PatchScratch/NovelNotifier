@@ -720,10 +720,10 @@ fun KakuyomuDetailScreen(
                                 if (chapters.isNotEmpty()) {
                                     EpubBulkService.start(
                                         context,
-                                        EpubBulkService.BulkJob(
+                                        BulkJob(
                                             seriesTitle = work.title,
                                             seriesUrl = work.url,
-                                            chapters = chapters.map { EpubBulkService.BulkChapter(it.url, it.chapter) },
+                                            chapters = chapters.map { BulkChapter(it.url, it.chapter) },
                                             meta = (detail?.work ?: work).toBookMeta()
                                         )
                                     )

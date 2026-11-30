@@ -101,7 +101,7 @@ data class ReaderTarget(
     val chapters: List<Release>,
     val startIndex: Int,
     /** Series-page metadata for the book's title page; null keeps stored meta. */
-    val meta: EpubStore.BookMeta? = null,
+    val meta: BookMeta? = null,
     /**
      * The series the translation LOCK FILES belong to, when that is not the
      * series named by [seriesUrl]; blank means the same one. A library volume
@@ -224,8 +224,8 @@ fun ReaderScreen(
     // harvested from the WebView can replace the NU list, with a submenu to
     // refresh either side and toggle the active source. Persisted in
     // ReaderTocStore so the choice survives reader sessions.
-    var tocSource by remember(target) { mutableStateOf(ReaderTocStore.sourceOf(target.seriesUrl, context)) }
-    var tocChapters by remember(target) { mutableStateOf(ReaderTocStore.chaptersOf(target.seriesUrl, context)) }
+    var tocSource by remember(target) { mutableStateOf(ReaderTocStore.sourceOf(target.seriesUrl, context.filesDir)) }
+    var tocChapters by remember(target) { mutableStateOf(ReaderTocStore.chaptersOf(target.seriesUrl, context.filesDir)) }
     var nuRefreshed by remember(target) { mutableStateOf<List<Release>?>(null) }
     var showChapterListMenu by remember { mutableStateOf(false) }
     var showDownloadsMenu by remember { mutableStateOf(false) }
@@ -239,7 +239,7 @@ fun ReaderScreen(
         val currentUrl = chapters.getOrNull(index)?.url.orEmpty()
         if (source == "toc") tocChapters = list else nuRefreshed = list
         tocSource = source
-        ReaderTocStore.setSource(context, target.seriesUrl, source)
+        ReaderTocStore.setSource(context.filesDir, target.seriesUrl, source)
         index = list.indexOfFirst { it.url == currentUrl }.takeIf { it >= 0 } ?: 0
     }
     var jsOn by remember(target.seriesUrl) {
@@ -457,10 +457,10 @@ fun ReaderScreen(
      * finishes). Falls back to the entry URL.
      */
     fun effectiveChapterUrl(): String {
-        ReaderTocStore.mappedUrl(target.seriesUrl, chapter.url, context)?.let { return it }
+        ReaderTocStore.mappedUrl(target.seriesUrl, chapter.url, context.filesDir)?.let { return it }
         val k = chapterKey(chapter.chapter)
         if (k != null) {
-            ReaderTocStore.chaptersOf(target.seriesUrl, context)
+            ReaderTocStore.chaptersOf(target.seriesUrl, context.filesDir)
                 ?.firstOrNull { rel ->
                     chapterKey(rel.chapter)?.let { (wv, wc) ->
                         (k.first == 0 || k.first == wv) && k.second == wc
@@ -669,10 +669,10 @@ fun ReaderScreen(
         val list = subset ?: chapters
         EpubBulkService.start(
             context,
-            EpubBulkService.BulkJob(
+            BulkJob(
                 seriesTitle = target.seriesTitle,
                 seriesUrl = target.seriesUrl,
-                chapters = list.map { EpubBulkService.BulkChapter(it.url, it.chapter) },
+                chapters = list.map { BulkChapter(it.url, it.chapter) },
                 meta = target.meta,
                 refresh = refresh
             )
@@ -779,7 +779,7 @@ fun ReaderScreen(
                 if (landed.isNotBlank() && landed != chapter.url &&
                     (android.net.Uri.parse(landed).host ?: "").endsWith("novelupdates.com").not()
                 ) {
-                    ReaderTocStore.mapUrl(context, target.seriesUrl, chapter.url, landed)
+                    ReaderTocStore.mapUrl(context.filesDir, target.seriesUrl, chapter.url, landed)
                 }
             } else {
                 DebugLog.log("READER", "extract miss — js said: " + (res ?: "").take(120))
@@ -1834,7 +1834,7 @@ fun ReaderScreen(
                                     ).show()
                                 } else {
                                     scope.launch {
-                                        ReaderTocStore.setToc(context, target.seriesUrl, wv.url.orEmpty(), harvest)
+                                        ReaderTocStore.setToc(context.filesDir, target.seriesUrl, wv.url.orEmpty(), harvest)
                                         adoptChapterList(list, "toc")
                                     }
                                     android.widget.Toast.makeText(
@@ -1899,7 +1899,7 @@ fun ReaderScreen(
                         // 3. Re-harvest the STORED site ToC.
                         androidx.compose.material3.TextButton(onClick = {
                             showChapterListMenu = false
-                            val storedUrl = ReaderTocStore.tocUrlOf(target.seriesUrl, context)
+                            val storedUrl = ReaderTocStore.tocUrlOf(target.seriesUrl, context.filesDir)
                             if (storedUrl.isBlank()) {
                                 android.widget.Toast.makeText(
                                     context,
@@ -1925,7 +1925,7 @@ fun ReaderScreen(
                                                         android.widget.Toast.LENGTH_SHORT
                                                     ).show()
                                                 } else {
-                                                    ReaderTocStore.setToc(context, target.seriesUrl, storedUrl, harvest)
+                                                    ReaderTocStore.setToc(context.filesDir, target.seriesUrl, storedUrl, harvest)
                                                     adoptChapterList(list, "toc")
                                                     android.widget.Toast.makeText(
                                                         context,

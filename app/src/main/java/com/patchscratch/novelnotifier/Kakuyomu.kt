@@ -126,7 +126,7 @@ fun kakuyomuStatusLabel(isCompleted: Boolean): String =
 fun kakuyomuEpisodeLabel(count: Int): String = t("$count episodes", "${count}話")
 
 /** Map a Kakuyomu work to the offline-ePub title-page metadata. */
-fun KakuyomuWork.toBookMeta(): EpubStore.BookMeta = EpubStore.BookMeta(
+fun KakuyomuWork.toBookMeta(): BookMeta = BookMeta(
     title = title,
     description = introduction.ifBlank { catchphrase },
     type = "Web Novel (JP)・${if (episodeCount <= 1) "短編" else "連載"}",

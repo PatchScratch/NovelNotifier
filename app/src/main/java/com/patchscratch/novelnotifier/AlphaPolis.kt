@@ -947,7 +947,7 @@ internal suspend fun alpOfflineCatchUp(
     before: List<AlpWork>,
     after: List<AlpWork>
 ) {
-    val jobs = mutableListOf<EpubBulkService.BulkJob>()
+    val jobs = mutableListOf<BulkJob>()
     for (fresh in after) {
         val old = before.firstOrNull { it.id == fresh.id } ?: continue
         if (fresh.episodeCount <= old.episodeCount) continue
@@ -960,11 +960,11 @@ internal suspend fun alpOfflineCatchUp(
             "offline catch-up: ${fresh.title} ${old.episodeCount}→${fresh.episodeCount}, enqueue ${ordered.size} episodes"
         )
         jobs.add(
-            EpubBulkService.BulkJob(
+            BulkJob(
                 seriesTitle = fresh.title,
                 seriesUrl = fresh.url,
                 chapters = ordered.mapIndexed { i, ep ->
-                    EpubBulkService.BulkChapter(ep.url, alpEpisodeLabel(ep.title, i + 1))
+                    BulkChapter(ep.url, alpEpisodeLabel(ep.title, i + 1))
                 },
                 meta = null
             )

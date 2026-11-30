@@ -116,7 +116,8 @@ class MainActivity : FragmentActivity() {
                         LocalInfoTranslation provides AndroidInfoTranslation(this),
                         LocalListState provides viewModel<ListViewModel>(),
                         LocalNovelDetailState provides viewModel<NovelDetailViewModel>(),
-                        LocalSearchState provides viewModel<SearchViewModel>()
+                        LocalSearchState provides viewModel<SearchViewModel>(),
+                        LocalSeriesHost provides AndroidSeriesHost(this)
                     ) {
                         NovelApp(
                             onThemeChange = { themeMode = it },
@@ -358,11 +359,11 @@ fun NovelApp(
                         series.mapNotNull { (title, url) ->
                             val stored = EpubStore.storedChapters(context, url)
                             if (stored.isEmpty()) return@mapNotNull null
-                            EpubBulkService.BulkJob(
+                            BulkJob(
                                 seriesTitle = title,
                                 seriesUrl = url,
                                 chapters = stored.map {
-                                    EpubBulkService.BulkChapter(it.url, it.label)
+                                    BulkChapter(it.url, it.label)
                                 },
                                 meta = null,
                                 refresh = true

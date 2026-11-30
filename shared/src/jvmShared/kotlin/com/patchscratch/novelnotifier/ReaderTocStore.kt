@@ -1,6 +1,5 @@
 package com.patchscratch.novelnotifier
 
-import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -11,9 +10,11 @@ import java.io.File
  * and toggle between it and the NU releases. v2 carries the VOLUME
  * structure (heading-split ToCs, per-volume covers — heuristics from
  * Wayne's lnpipe analyse_toc) so EpubStore can split books per volume and
- * mark incomplete ones. Stored in filesDir/reader_toc.json as
+ * mark incomplete ones. Stored in <files root>/reader_toc.json as
  * {seriesUrl: {url, src, ch: [[label, url, vol]], vols: {"N": [title, cover]}}}
- * so the choice survives reader sessions.
+ * so the choice survives reader sessions. Shared by both apps since Batch
+ * 7f — the series page reads it there; [files] is the phone's filesDir, the
+ * companion's home directory.
  */
 object ReaderTocStore {
 
@@ -23,32 +24,32 @@ object ReaderTocStore {
      * overview once won the extraction race, got recorded as a chapter's
      * address, and every later open loaded the overview directly.
      */
-    internal fun isValidPermalink(url: String): Boolean =
+    fun isValidPermalink(url: String): Boolean =
         url.startsWith("http") && !url.contains("/rss/")
 
     private const val FILE = "reader_toc.json"
 
-    private fun file(context: Context) = File(context.filesDir, FILE)
+    private fun file(files: File) = File(files, FILE)
 
-    private fun read(context: Context): JSONObject = runCatching {
-        val f = file(context)
+    private fun read(files: File): JSONObject = runCatching {
+        val f = file(files)
         if (f.isFile) JSONObject(f.readText()) else JSONObject()
     }.getOrDefault(JSONObject())
 
     /** Every series with an entry here — one of the sync bootstrap's sources of series keys. */
-    fun seriesKeys(context: Context): List<String> = read(context).keys().asSequence().toList()
+    fun seriesKeys(files: File): List<String> = read(files).keys().asSequence().toList()
 
-    private fun write(context: Context, root: JSONObject) {
-        runCatching { file(context).writeText(root.toString()) }
+    private fun write(files: File, root: JSONObject) {
+        runCatching { file(files).writeText(root.toString()) }
     }
 
     fun setToc(
-        context: Context,
+        files: File,
         seriesUrl: String,
         tocUrl: String,
         harvest: ReaderTocHarvest
     ) {
-        val root = read(context)
+        val root = read(files)
         root.put(
             seriesUrl,
             JSONObject()
@@ -75,14 +76,14 @@ object ReaderTocStore {
                     }
                 )
         )
-        write(context, root)
+        write(files, root)
     }
 
-    fun setSource(context: Context, seriesUrl: String, source: String) {
-        val root = read(context)
+    fun setSource(files: File, seriesUrl: String, source: String) {
+        val root = read(files)
         val o = root.optJSONObject(seriesUrl) ?: JSONObject().also { root.put(seriesUrl, it) }
         o.put("src", source)
-        write(context, root)
+        write(files, root)
     }
 
     /**
@@ -91,38 +92,38 @@ object ReaderTocStore {
      * reader's cover hop learns the pair whenever a chapter resolves, and
      * row detection consults it. Bounded per series.
      */
-    fun mapUrl(context: Context, seriesUrl: String, fromExtNu: String, toPermalink: String) {
+    fun mapUrl(files: File, seriesUrl: String, fromExtNu: String, toPermalink: String) {
         if (!fromExtNu.contains("novelupdates.com") || toPermalink.contains("novelupdates.com")) return
         if (!isValidPermalink(toPermalink)) return   // never record overview pages
-        val root = read(context)
+        val root = read(files)
         val o = root.optJSONObject(seriesUrl) ?: JSONObject().also { root.put(seriesUrl, it) }
         val map = o.optJSONObject("map") ?: JSONObject().also { o.put("map", it) }
         if (!map.has(fromExtNu) && map.length() >= 500) return
         map.put(fromExtNu, toPermalink)
-        write(context, root)
+        write(files, root)
     }
 
-    fun mappedUrl(seriesUrl: String, fromExtNu: String, context: Context): String? =
-        read(context).optJSONObject(seriesUrl)?.optJSONObject("map")?.optString(fromExtNu)
+    fun mappedUrl(seriesUrl: String, fromExtNu: String, files: File): String? =
+        read(files).optJSONObject(seriesUrl)?.optJSONObject("map")?.optString(fromExtNu)
             ?.takeIf { isValidPermalink(it) }   // polluted entries self-heal to null
 
-    fun clear(context: Context, seriesUrl: String) {
-        val root = read(context)
+    fun clear(files: File, seriesUrl: String) {
+        val root = read(files)
         root.remove(seriesUrl)
-        write(context, root)
+        write(files, root)
     }
 
     /** "toc" when a stored ToC exists AND is the active source; else "nu". */
-    fun sourceOf(seriesUrl: String, context: Context): String {
-        val o = read(context).optJSONObject(seriesUrl) ?: return "nu"
+    fun sourceOf(seriesUrl: String, files: File): String {
+        val o = read(files).optJSONObject(seriesUrl) ?: return "nu"
         return if (o.optString("src") == "toc" && o.has("ch")) "toc" else "nu"
     }
 
-    fun tocUrlOf(seriesUrl: String, context: Context): String =
-        read(context).optJSONObject(seriesUrl)?.optString("url").orEmpty()
+    fun tocUrlOf(seriesUrl: String, files: File): String =
+        read(files).optJSONObject(seriesUrl)?.optString("url").orEmpty()
 
-    private fun entries(context: Context, seriesUrl: String): List<TocEntry> {
-        val arr = read(context).optJSONObject(seriesUrl)?.optJSONArray("ch") ?: return emptyList()
+    private fun entries(files: File, seriesUrl: String): List<TocEntry> {
+        val arr = read(files).optJSONObject(seriesUrl)?.optJSONArray("ch") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val row = arr.optJSONArray(i) ?: return@mapNotNull null
             val t = row.optString(0)
@@ -131,8 +132,8 @@ object ReaderTocStore {
         }
     }
 
-    fun chaptersOf(seriesUrl: String, context: Context): List<Release>? =
-        entries(context, seriesUrl).map { Release(chapter = it.label, group = "", date = "", url = it.url) }
+    fun chaptersOf(seriesUrl: String, files: File): List<Release>? =
+        entries(files, seriesUrl).map { Release(chapter = it.label, group = "", date = "", url = it.url) }
             .takeIf { it.isNotEmpty() }
 
     /**
@@ -141,8 +142,8 @@ object ReaderTocStore {
      * label key-matching for NU-routed urls — "c29" matches a ToC "v2c29"
      * entry, a full label matches by containment. 0 = no volume known.
      */
-    fun volumeFor(context: Context, seriesUrl: String, chapterUrl: String, label: String): Int {
-        val es = entries(context, seriesUrl)
+    fun volumeFor(files: File, seriesUrl: String, chapterUrl: String, label: String): Int {
+        val es = entries(files, seriesUrl)
         if (es.isEmpty()) return 0
         es.firstOrNull { it.url == chapterUrl && it.vol > 0 }?.let { return it.vol }
         val key = chapterKey(label)
@@ -160,19 +161,19 @@ object ReaderTocStore {
     }
 
     /** How many chapters the ToC assigns to a volume (incomplete marker). */
-    fun volCount(context: Context, seriesUrl: String, vol: Int): Int =
-        entries(context, seriesUrl).count { it.vol == vol }
+    fun volCount(files: File, seriesUrl: String, vol: Int): Int =
+        entries(files, seriesUrl).count { it.vol == vol }
 
     /** Cover URL for a volume, when the ToC page carried one. */
-    fun volCover(context: Context, seriesUrl: String, vol: Int): String? {
-        val pair = read(context).optJSONObject(seriesUrl)
+    fun volCover(files: File, seriesUrl: String, vol: Int): String? {
+        val pair = read(files).optJSONObject(seriesUrl)
             ?.optJSONObject("vols")?.optJSONArray(vol.toString()) ?: return null
         return pair.optString(1).takeIf { it.startsWith("http") }
     }
 
     /** Volume heading text (for book titles), when known. */
-    fun volTitle(context: Context, seriesUrl: String, vol: Int): String? {
-        val pair = read(context).optJSONObject(seriesUrl)
+    fun volTitle(files: File, seriesUrl: String, vol: Int): String? {
+        val pair = read(files).optJSONObject(seriesUrl)
             ?.optJSONObject("vols")?.optJSONArray(vol.toString()) ?: return null
         return pair.optString(0).takeIf { it.isNotBlank() }
     }

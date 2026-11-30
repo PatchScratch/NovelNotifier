@@ -189,7 +189,7 @@ object TranslationSyncLog {
         val syosetu = runCatching { loadSyosetuBookmarks(context).map { it.url } }
         val kakuyomu = runCatching { loadKakuyomuBookmarks(prefs).map { it.url } }
         val alp = runCatching { loadAlpBookmarks(prefs).map { it.url } }
-        val tocs = runCatching { ReaderTocStore.seriesKeys(context) }.getOrDefault(emptyList())
+        val tocs = runCatching { ReaderTocStore.seriesKeys(context.filesDir) }.getOrDefault(emptyList())
         val site = listOf(nu, syosetu, kakuyomu, alp).flatMap { it.getOrDefault(emptyList()) } + tocs
         val library = LocalLibraryStore.seriesList(context).map { TranslationKeys.librarySeries(it.id) } +
             LocalLibraryStore.indexRows(context).map { TranslationKeys.libraryVolume(it.optString("id")) }

@@ -47,18 +47,6 @@ import kotlin.coroutines.resume
  */
 class EpubBulkService : Service() {
 
-    data class BulkChapter(val url: String, val label: String)
-    data class BulkJob(
-        val seriesTitle: String,
-        val seriesUrl: String,
-        val chapters: List<BulkChapter>,
-        val meta: EpubStore.BookMeta?,
-        // Re-scrape chapters that are ALREADY stored (library refresh after
-        // extractor fixes): appendChapter replaces by URL and carries stored
-        // AI translations, so a refresh re-captures text AND illustrations.
-        val refresh: Boolean = false
-    )
-
     private var session: SiteClient.Session? = null
     private var job: BulkJob? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -551,7 +539,7 @@ class EpubBulkService : Service() {
             if (!file.exists()) return null
             val json = JSONObject(file.readText())
             val meta = json.optJSONObject("meta")?.let { m ->
-                EpubStore.BookMeta(
+                BookMeta(
                     title = m.optString("title"), description = m.optString("description"),
                     associatedNames = m.optString("associatedNames"), type = m.optString("type"),
                     genres = m.optString("genres"), tags = m.optString("tags"),

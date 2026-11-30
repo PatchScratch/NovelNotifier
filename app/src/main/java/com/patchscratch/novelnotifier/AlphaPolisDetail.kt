@@ -249,10 +249,10 @@ fun AlphaPolisDetailScreen(
                                 if (episodes.isNotEmpty()) {
                                     EpubBulkService.start(
                                         context,
-                                        EpubBulkService.BulkJob(
+                                        BulkJob(
                                             seriesTitle = work.title,
                                             seriesUrl = work.url,
-                                            chapters = toChapters().map { EpubBulkService.BulkChapter(it.url, it.chapter) },
+                                            chapters = toChapters().map { BulkChapter(it.url, it.chapter) },
                                             meta = null
                                         )
                                     )

@@ -757,10 +757,10 @@ SeriesDetailState(
                                 if (episodes.isNotEmpty()) {
                                     EpubBulkService.start(
                                         context,
-                                        EpubBulkService.BulkJob(
+                                        BulkJob(
                                             seriesTitle = novel.title,
                                             seriesUrl = novel.url,
-                                            chapters = toChapters().map { EpubBulkService.BulkChapter(it.url, it.chapter) },
+                                            chapters = toChapters().map { BulkChapter(it.url, it.chapter) },
                                             meta = novel.toBookMeta()
                                         )
                                     )

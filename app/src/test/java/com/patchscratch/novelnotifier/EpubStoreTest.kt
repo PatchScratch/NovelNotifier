@@ -181,7 +181,7 @@ class EpubStoreTest {
 
     // --- title page + metadata (3.3, user request 2026-10-11) ---
 
-    private val meta = EpubStore.BookMeta(
+    private val meta = BookMeta(
         title = "Kuro no Maou",
         description = "A dark fantasy about a boy <reborn> with black magic & a gun.",
         associatedNames = "Black Demon Lord, 黒の魔王",

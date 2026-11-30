@@ -183,42 +183,6 @@ object EpubStore {
 
     // --- data shapes ---------------------------------------------------------
 
-    /**
-     * Title-page metadata drawn from the Novel Updates series page (3.3):
-     * title, description, associated names, type, genre, tags, author,
-     * artist, year, completely-translated flag, original publisher. Blank
-     * fields are omitted from the title page rows.
-     */
-    data class BookMeta(
-        val title: String,
-        val description: String = "",
-        val associatedNames: String = "",
-        val type: String = "",
-        val genres: String = "",
-        val tags: String = "",
-        val author: String = "",
-        val artist: String = "",
-        val year: String = "",
-        val completelyTranslated: String = "",
-        val originalPublisher: String = ""
-    ) {
-        companion object {
-            fun from(page: SeriesPage, fallbackTitle: String): BookMeta = BookMeta(
-                title = page.title.ifBlank { fallbackTitle },
-                description = page.description,
-                associatedNames = page.associatedNames,
-                type = page.type,
-                genres = page.genres,
-                tags = page.tags,
-                author = page.author,
-                artist = page.artist,
-                year = page.year,
-                completelyTranslated = page.completelyTranslated,
-                originalPublisher = page.originalPublisher
-            )
-        }
-    }
-
     /** A chapter as stored in the book (also the in-memory merge unit). */
     data class ChapterDoc(
         val url: String,        // source chapter URL — the dedupe key
@@ -889,10 +853,10 @@ ${doc.translationMeta?.let { m -> """<script type="application/json" id="nn-tran
             // Book/Volume split (with its per-volume cover) becomes the
             // book split; NU label volumes that agree keep landing in the
             // same "vN" file either way.
-            val tocsVol = ReaderTocStore.volumeFor(context, seriesUrl, chapterUrl, label)
+            val tocsVol = ReaderTocStore.volumeFor(context.filesDir, seriesUrl, chapterUrl, label)
             val bucket = if (tocsVol > 0) "v$tocsVol" else chapterBucket(label)
-            val volCoverUrl = if (tocsVol > 0) ReaderTocStore.volCover(context, seriesUrl, tocsVol) else null
-            val volTotal = if (tocsVol > 0) ReaderTocStore.volCount(context, seriesUrl, tocsVol) else 0
+            val volCoverUrl = if (tocsVol > 0) ReaderTocStore.volCover(context.filesDir, seriesUrl, tocsVol) else null
+            val volTotal = if (tocsVol > 0) ReaderTocStore.volCount(context.filesDir, seriesUrl, tocsVol) else 0
             val volCoverBytes = volCoverUrl?.let {
                 runCatching { EpubMediaStore.bytes(context, it) }.getOrNull()
             }
