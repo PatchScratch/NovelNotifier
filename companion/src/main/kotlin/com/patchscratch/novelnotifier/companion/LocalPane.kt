@@ -389,14 +389,21 @@ fun LocalLibraryPane(state: AppState) {
                     Spacer(Modifier.width(8.dp))
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 }
+                // The folder and the status line share what is left and each
+                // ellipsize: a long status (a sync names what it skipped) must
+                // never push the buttons off the window.
                 Text(
                     state.config.libraryFolder.ifBlank { "no folder chosen yet" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
+                    modifier = Modifier.weight(0.35f).padding(horizontal = 12.dp)
                 )
-                Text(state.message, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    state.message, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(0.65f)
+                )
                 // Translations meet the phone's only when asked for (Wayne's default: a manual "Sync now").
                 if (state.api != null) {
                     TextButton(onClick = { syncNow(state) }, enabled = !state.busy) { Text("Sync now") }

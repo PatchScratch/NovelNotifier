@@ -50,9 +50,9 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
         val skipped: List<String>
     ) {
         fun summary(): String {
-            val taken = listOf("library" to "chapters", "lock" to "lock files", "site" to "site chapters")
+            val taken = listOf("library" to "chapter", "lock" to "lock file", "site" to "site chapter")
                 .filter { applied.optInt(it.first) > 0 }
-                .joinToString(", ") { "${applied.optInt(it.first)} ${it.second}" }
+                .joinToString(", ") { (kind, thing) -> "${applied.optInt(kind)} $thing${if (applied.optInt(kind) == 1) "" else "s"}" }
                 .ifBlank { "nothing" }
             return buildString {
                 append("$handedOver handed over, $taken taken")
@@ -85,6 +85,10 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
     // By a thing's identity in the journal. Filled from the stores' hooks, which
     // run under the stores' own locks — so it must never wait on a sync.
     private val pending = ConcurrentHashMap<String, Pending>()
+
+    // How many of our changes have been noted; a sync reads it to tell whether
+    // taking the phone's changes produced one of ours (a merge that kept ours).
+    @Volatile private var noted = 0L
 
     // One sync at a time. The hooks never take it (they hold a store lock here,
     // and a sync takes the store locks in turn: the two must not wait on each other).
@@ -121,6 +125,7 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
         var rounds = 0
         while (rounds++ < MAX_ROUNDS) {
             val before = pending.size
+            val notedAtStart = noted
             // A page of what the phone has not taken, each with the id it is known by here.
             val outgoing = pending.entries.sortedBy { it.value.at }.take(PAGE)
                 .mapNotNull { (id, p) -> describe(id, p, fingerprints)?.let { id to it } }
@@ -142,8 +147,10 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
                 take(change, fingerprints, applied)?.let { skipped += it }
                 if (change.has(CONFLICT)) conflicts++
             }
-            // A round that moved nothing ends it: what is left was refused, and waits for the next sync.
-            if (!more && pending.size == before) break
+            // A round that moved nothing ends it: what is left was refused, and waits for
+            // the next sync. A round that took a change and, merging it, kept something of
+            // ours goes on once more: what it kept is news to the phone, and is handed over now.
+            if (!more && pending.size >= before && noted == notedAtStart) break
         }
         save()
         Report(handedOver, applied, conflicts, skipped)
@@ -176,7 +183,7 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
     /** Note a change: into the journal under whose it is, and — ours — on the list for the phone. */
     private fun note(kind: String, key: JSONObject, origin: String?) {
         val entry = journal.append(origin ?: me, kind, key)
-        if (origin == null) pending[entry.identity] = Pending(kind, key, entry.at)
+        if (origin == null) { pending[entry.identity] = Pending(kind, key, entry.at); noted++ }
         save()
     }
 
