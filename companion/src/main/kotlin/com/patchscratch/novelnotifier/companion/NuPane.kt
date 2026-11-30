@@ -1,0 +1,245 @@
+package com.patchscratch.novelnotifier.companion
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.patchscratch.novelnotifier.AppBackHandler
+import com.patchscratch.novelnotifier.ChallengeOverlay
+import com.patchscratch.novelnotifier.DiscoverScreen
+import com.patchscratch.novelnotifier.EditListsScreen
+import com.patchscratch.novelnotifier.LocalPrefs
+import com.patchscratch.novelnotifier.LoginWebScreen
+import com.patchscratch.novelnotifier.NuHost
+import com.patchscratch.novelnotifier.NovelDetailScreen
+import com.patchscratch.novelnotifier.NovelListScreen
+import com.patchscratch.novelnotifier.Route
+import com.patchscratch.novelnotifier.Router
+import com.patchscratch.novelnotifier.SiteClient
+import com.patchscratch.novelnotifier.SiteSearchScreen
+import com.patchscratch.novelnotifier.loadIdSet
+import com.patchscratch.novelnotifier.usableCoverUrl
+import kotlinx.coroutines.launch
+import org.cef.network.CefCookieManager
+
+/**
+ * What the NU state needs from the desktop: nothing but the sign-out, which
+ * forgets the site's cookies in the engine's jar. The parked sync queue and
+ * the scheduled checks are the phone's.
+ */
+class DesktopNuHost : NuHost {
+    override fun onSignedOut() {
+        runCatching { CefCookieManager.getGlobalManager()?.deleteCookies("https://www.novelupdates.com", "") }
+    }
+}
+
+/** The one "library" the desktop's site switcher offers: this computer's own. */
+private const val THIS_COMPUTER = "local:this-computer"
+
+/**
+ * Novel Updates on this computer (Batch 7f): the phone's own NU screens —
+ * home list, series page, search, discover, the Lists window, the login and
+ * list-editor pages — composed here over the desktop's store, files and
+ * holders, on the shared router. The screens are the shared module's; this
+ * is only the shell the phone's MainActivity is on Android.
+ *
+ * Where the desktop is thinner it says so: a chapter tap answers that
+ * reading is on the phone; the drawer's Settings is a small sheet with the
+ * login and logout only; the SFW/NSFW unlock row is not shown (the gate is
+ * not on the desktop yet), though lists already flagged hidden stay hidden.
+ */
+@Composable
+fun NuPane(state: AppState) {
+    val holders = state.nu
+    val nu = holders.nu
+    val prefs = LocalPrefs.current
+    val router = remember { Router() }
+    val notices = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var showSettings by remember { mutableStateOf(false) }
+    var hiddenLists by remember { mutableStateOf(loadIdSet(prefs, "hidden_lists")) }
+    /** A line over the screen for a moment, as the companion shows its own messages. */
+    fun notice(text: String) {
+        notices.currentSnackbarData?.dismiss()
+        scope.launch { notices.showSnackbar(text) }
+    }
+    AppBackHandler(enabled = router.canGoBack) { router.pop() }
+
+    val challenge by SiteClient.cfNeeded.collectAsState()
+    val selectedWithCover = nu.selected?.let { novel ->
+        val cached = usableCoverUrl(nu.coverCache[novel.title])
+        if (cached.isNotBlank() && usableCoverUrl(novel.coverUrl).isBlank()) novel.copy(coverUrl = cached) else novel
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        when (val route = router.top) {
+            is Route.Home -> NovelListScreen(
+                rssNovels = nu.novels,
+                rssStatus = nu.statusMessage,
+                checkHours = nu.checkHours,
+                loginState = nu.loginState,
+                readTitles = nu.readTitles,
+                lastRead = nu.lastRead,
+                coverCache = nu.coverCache,
+                notifyOff = nu.notifyOff,
+                updateOff = nu.updateOff,
+                isRefreshing = nu.isRefreshing,
+                onRefresh = { nu.refresh() },
+                onNovelClick = { novel ->
+                    nu.openDetail(novel)
+                    router.push(Route.NuDetail(novel.seriesUrl))
+                },
+                onCoverFound = { title, url -> nu.rememberCover(title, url) },
+                onListsLoaded = { nu.onListsLoaded(it) },
+                onRssUrlFound = { nu.onRssUrlFound(it) },
+                onReadFeedFound = { nu.onReadFeedFound(it) },
+                onOpenSearch = { router.push(Route.Search) },
+                onOpenDiscover = { router.push(Route.Discover) },
+                activeSite = "nu",
+                onSwitchSite = { id -> if (id == THIS_COMPUTER) state.nuView = false },
+                onOpenSettings = { showSettings = true },
+                onEditLists = { router.push(Route.EditLists()) },
+                onSaveListOptions = { notifyOff, updateOff -> nu.saveListOptions(notifyOff, updateOff) },
+                onLastReads = { nu.mergeIncomingLastReads(it) },
+                nsfwUnlocked = false,
+                onToggleNsfw = { notice("The hidden (18+) unlock is on the phone for now.") },
+                hiddenLists = hiddenLists,
+                onHiddenLists = { next ->
+                    hiddenLists = next
+                    prefs.edit { putStringSet("hidden_lists", next) }
+                },
+                localLibraries = listOf(THIS_COMPUTER.removePrefix("local:") to "This computer"),
+                onNewLibrary = null
+            )
+
+            is Route.NuDetail -> {
+                val novel = selectedWithCover
+                if (novel != null) NovelDetailScreen(
+                    novel = novel,
+                    lastRead = nu.lastRead[novel.title],
+                    notifyOn = novel.title !in nu.seriesNotifyOff,
+                    availableLists = nu.readingLists,
+                    onMarkRead = { nu.markAsRead(novel.title) },
+                    onSetLastRead = { chapter, url, read -> nu.setLastRead(novel.title, chapter, url, read) },
+                    onToggleNotify = { nu.toggleSeriesNotify(novel.title) },
+                    onCoverFound = { url -> nu.rememberCover(novel.title, url) },
+                    onOpenReader = { _, _, _ -> notice("Reading is on the phone for now.") },
+                    onBackClick = {
+                        nu.closeDetail()
+                        router.pop()
+                    }
+                )
+            }
+
+            is Route.Search -> SiteSearchScreen(
+                onOpenSeries = { found ->
+                    nu.openDetail(found)
+                    router.replace(Route.NuDetail(found.seriesUrl))
+                },
+                onBack = { router.pop() }
+            )
+
+            is Route.Discover -> DiscoverScreen(
+                onOpenSeries = { found ->
+                    nu.openDetail(found)
+                    router.replace(Route.NuDetail(found.seriesUrl))
+                },
+                onBack = { router.pop() }
+            )
+
+            is Route.EditLists -> EditListsScreen(
+                url = route.url,
+                title = route.title,
+                onBack = { router.pop() }
+            )
+
+            is Route.NuLogin -> LoginWebScreen(
+                onLoggedIn = { cookies ->
+                    nu.onLoggedIn(cookies)
+                    router.replace(Route.Home)
+                },
+                onCancel = { router.pop() }
+            )
+
+            // A route of the phone's this shell has no screen for (the reader, a JP site…): home.
+            else -> LaunchedEffect(route) { router.resetTo(Route.Home) }
+        }
+
+        // A persistent Cloudflare block: the pane over everything, as on the phone; the tick is the user's.
+        challenge?.let { ChallengeOverlay(challenge = it, onSolved = { SiteClient.clearCloudflare(it.site) }) }
+
+        SnackbarHost(hostState = notices, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+
+    if (showSettings) {
+        NuSettingsSheet(
+            loginState = nu.loginState,
+            rssConnected = nu.rssUrl.isNotBlank(),
+            onLogIn = {
+                showSettings = false
+                router.push(Route.NuLogin)
+            },
+            onLogOut = {
+                nu.onLoggedOut()
+                notice("Logged out of Novel Updates on this computer.")
+            },
+            onDismiss = { showSettings = false }
+        )
+    }
+}
+
+/** The drawer's Settings on the desktop: the login and nothing more, for now. */
+@Composable
+private fun NuSettingsSheet(
+    loginState: String,
+    rssConnected: Boolean,
+    onLogIn: () -> Unit,
+    onLogOut: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Novel Updates on this computer") },
+        text = {
+            Column {
+                Text(loginState, style = MaterialTheme.typography.bodyMedium)
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text(
+                    if (rssConnected) "The chapter feed is connected; the checks themselves are the phone's for now."
+                    else "Open the reading list once so the chapter feed's address can be found.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "Everything else here is the phone's own screen: lists, series pages, search and discover " +
+                        "read and write the same account.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+        },
+        confirmButton = {
+            if (loginState.startsWith("Not")) TextButton(onClick = onLogIn) { Text("Log in") }
+            else TextButton(onClick = onLogOut) { Text("Log out") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}

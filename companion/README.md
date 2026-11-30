@@ -95,8 +95,8 @@ banner says so and offers **Try again**.
 The browser is the desktop's counterpart of the app's headless WebView:
 a page is loaded and read with nothing on the screen, behind the same
 `WebSession` interface and the same queue, pacing and Cloudflare rules as
-the phone (`SiteClient`, shared). No site is wired to it on the desktop
-yet; this is the engine they will use.
+the phone (`SiteClient`, shared). Novel Updates is the first site wired to
+it (below).
 
 Developers can see it work without a window:
 
@@ -107,6 +107,51 @@ python3 -m http.server 8765 --directory some/folder   # a page and a file named 
 
 It loads the page in a hidden browser, prints what came back (title,
 User-Agent, a script's value, a fetch) and exits.
+
+## Novel Updates on this computer (in development, after 0.2.0)
+
+**Novel Updates** in the library's top bar opens the phone's own NU
+screens, compiled from the same source: the reading list with its covers
+and unread badges, a series page (INFO and RELEASES, CHANGE LIST, the read
+marker), search, discover, the Lists window, and the site's own login and
+list-editor pages. They run on this computer's store and files, in the
+embedded browser's cookie jar — the same account, read and written through
+the same scrape scripts as the phone.
+
+Where it is thinner than the phone, it says so: a chapter tap answers that
+reading is on the phone for now; the drawer's **Settings** is a small sheet
+with the login and logout; the hidden (18+) unlock is not here yet, though
+lists already flagged hidden on this computer stay hidden. The chapter
+checks and notifications stay the phone's.
+
+**First use.** Sign in from the drawer's **Settings → Log in**. The login
+page is a real browser page painted inside the window — the app's answer to
+the phone's visible WebView, meant to take clicks, typing, pasting and
+scrolling, and to sit under the app's own menus. Novel Updates will probably
+show Cloudflare's "Verify you are human" first: the companion presents
+itself as a phone's browser, because that is what the shared scrapers were
+written against (measured: with a desktop identity the reading-list page has
+no table to read, and the search answers with a page), and that identity
+needs its own clearance here. Tick it yourself; it is kept with the browser
+profile.
+
+**Its files**, under `~/.novelnotifier-desktop/`: `list_cache.json`,
+`series_cache/`, `covers/` and `prefs.json` — the phone's names and layout,
+so a phone backup's caches can be read here.
+
+**Status:** written and passing the unit gate. It has not been run on a
+desktop yet — the painted page's input and scaling, and a first NU session
+with its Cloudflare tick, are the next checks. Developers can measure the
+identity question with no window at all:
+
+```bash
+./gradlew nuIdentityCheck --args="$HOME/.cache/novelnotifier/companion"
+```
+
+It loads the reading-list page, one series page and one search in a hidden
+session, through the app's own scripts, and prints what the parsers read
+(counts, never a page). It stops at a Cloudflare check — only a person can
+pass one.
 
 ## What 0.2.0 changed
 

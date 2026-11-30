@@ -52,8 +52,8 @@ actual fun PlatformWebPane(page: VisiblePage, modifier: Modifier) {
     }
 }
 
-/** The page a composition gets where no factory was provided: it loads nothing. */
-private class NowherePage : VisiblePage {
+/** The page a composition gets where no factory was provided, or the desktop's engine is not up yet: it loads nothing. */
+class NowherePage : VisiblePage {
     override var listener: WebSession.Listener? = null
     override fun load(url: String) = DebugLog.log("PAGE", "no browser to show $url on")
     override fun evaluateJavascript(script: String, callback: (String?) -> Unit) = callback(null)

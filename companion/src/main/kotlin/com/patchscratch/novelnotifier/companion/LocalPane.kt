@@ -404,6 +404,8 @@ fun LocalLibraryPane(state: AppState) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(0.65f)
                 )
+                // Novel Updates lives beside the library (Batch 7f).
+                TextButton(onClick = { state.nuView = true }) { Text("Novel Updates") }
                 // Translations meet the phone's only when asked for (Wayne's default: a manual "Sync now").
                 if (state.api != null) {
                     TextButton(onClick = { syncNow(state) }, enabled = !state.busy) { Text("Sync now") }

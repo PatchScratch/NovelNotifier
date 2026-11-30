@@ -16,6 +16,23 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.patchscratch.novelnotifier.BackDispatcher
+import com.patchscratch.novelnotifier.JsonPrefs
+import com.patchscratch.novelnotifier.KeyValueStore
+import com.patchscratch.novelnotifier.LocalBackDispatcher
+import com.patchscratch.novelnotifier.LocalFiles
+import com.patchscratch.novelnotifier.LocalListState
+import com.patchscratch.novelnotifier.LocalNovelDetailState
+import com.patchscratch.novelnotifier.LocalPrefs
+import com.patchscratch.novelnotifier.LocalSearchState
+import com.patchscratch.novelnotifier.LocalVisiblePageFactory
+import com.patchscratch.novelnotifier.NuHolders
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import com.patchscratch.novelnotifier.LocalWebPaneHost
+import com.patchscratch.novelnotifier.NowherePage
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -119,6 +136,14 @@ class AppState {
     // — a download then — and SiteClient's platform on it once it is.
     val browser: BrowserEngine by lazy { BrowserEngine(File(System.getProperty("user.home"), ".cache/novelnotifier/companion")) }
     val web: JcefPlatform by lazy { JcefPlatform(browser) }
+    // Novel Updates on this computer (Batch 7f): the shared NU screens over this
+    // computer's store, files and holders, in the engine's cookie jar.
+    var nuView by mutableStateOf(false)
+    val desktopHome = File(System.getProperty("user.home"), ".novelnotifier-desktop")
+    val nuPrefs: KeyValueStore by lazy { JsonPrefs(File(desktopHome, "prefs.json")) }
+    val nu: NuHolders by lazy { NuHolders(nuPrefs, desktopHome, DesktopNuHost()) }
+    // System back on the desktop: Escape, routed to whichever screen is on top.
+    val back = BackDispatcher()
     // The conflict copy being compared, in the lock files; null when no dialog is up.
     var localCompare by mutableStateOf<CompareRequest?>(null)
     // The translated paragraph being corrected, in the open chapter; null when no dialog is up.
@@ -1232,9 +1257,25 @@ fun App(state: AppState) {
         }
     }
     MaterialTheme(colorScheme = lightColorScheme()) {
-        Box(Modifier.fillMaxSize()) {
-            AppBody(state)
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
+        // A page on screen (Batch 7f): the desktop's browsers come from the engine,
+        // and Compose paints them — until Chromium is up, a page goes nowhere.
+        CompositionLocalProvider(
+            LocalVisiblePageFactory provides {
+                if (state.browser.state.value is BrowserState.Ready) state.web.newPaintedSession() else NowherePage()
+            },
+            LocalWebPaneHost provides { page, modifier -> PaintedPage(page, modifier) },
+            // What the shared NU screens read; the phone's MainActivity provides the same at its root.
+            LocalFiles provides state.desktopHome,
+            LocalPrefs provides state.nuPrefs,
+            LocalListState provides state.nu.list,
+            LocalNovelDetailState provides state.nu.detail,
+            LocalSearchState provides state.nu.search,
+            LocalBackDispatcher provides state.back
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                AppBody(state)
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
+            }
         }
     }
 }
@@ -1242,6 +1283,11 @@ fun App(state: AppState) {
 /** The screens; the browser banner sits over them at the bottom. */
 @Composable
 private fun AppBody(state: AppState) {
+    // Novel Updates: its own workspace, like the computer's library.
+    if (state.nuView) {
+        NuPane(state)
+        return
+    }
     // The desktop's own library stands on its own — with or without a phone.
     if (state.localView) {
         LocalLibraryPane(state)
@@ -1344,6 +1390,10 @@ fun main() {
             title = "NovelNotifier Companion $APP_VERSION",
             state = windowState,
             onCloseRequest = { state.browser.shutdown(); exitApplication() },
+            onPreviewKeyEvent = { event ->
+                // Escape is back on the desktop, for whichever screen is on top.
+                if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) state.back.back() else false
+            },
             // The TASKBAR shows the WINDOW's icon (_NET_WM_ICON on Linux) —
             // without this the dock falls back to the generic Java mark even
             // though the menu entry carries the right one (live report,

@@ -2,22 +2,30 @@ package com.patchscratch.novelnotifier.companion
 
 import com.patchscratch.novelnotifier.DebugLog
 import com.patchscratch.novelnotifier.SitePolicy
+import com.patchscratch.novelnotifier.VisiblePage
 import com.patchscratch.novelnotifier.WebPlatform
 import com.patchscratch.novelnotifier.WebSession
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import org.cef.CefClient
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.browser.CefMessageRouter
+import org.cef.callback.CefCookieVisitor
 import org.cef.callback.CefQueryCallback
 import org.cef.handler.CefLifeSpanHandlerAdapter
 import org.cef.handler.CefLoadHandler
 import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.handler.CefMessageRouterHandlerAdapter
 import org.cef.handler.CefRequestHandlerAdapter
+import org.cef.misc.BoolRef
+import org.cef.network.CefCookie
+import org.cef.network.CefCookieManager
 import org.cef.network.CefRequest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,8 +42,12 @@ import org.json.JSONObject
  * (desktop-spike/RESULTS.md): off-screen, created at once, and never shown —
  * that loads pages and runs JavaScript with nothing on the screen, where a
  * windowed browser that was never shown does not load at all.
+ *
+ * A page Compose paints itself comes from here too ([newPaintedSession],
+ * Batch 7f): the same off-screen browser with its frames kept, handed to
+ * PaintedPage.
  */
-class JcefPlatform(private val engine: BrowserEngine) : WebPlatform {
+class JcefPlatform(internal val engine: BrowserEngine) : WebPlatform {
 
     /** JCEF's browser methods are called on the Swing thread, as its own examples do. */
     override fun post(block: () -> Unit) = SwingUtilities.invokeLater(block)
@@ -48,10 +60,52 @@ class JcefPlatform(private val engine: BrowserEngine) : WebPlatform {
 
     /** A browser for a site's headless work. The engine must be up: see [BrowserEngine.prepare]. */
     override fun newSession(): WebSession = JcefSession(engine, engine.client())
+
+    /**
+     * A browser for a page Compose paints itself (PaintedPage): off-screen
+     * like a hidden one, its frames kept for it. The engine must be up.
+     */
+    fun newPaintedSession(): VisiblePage = JcefSession(engine, engine.client(), painted = true)
 }
 
-/** One off-screen Chromium as SiteClient's browser: one forwarding handler set, whoever the listener is. */
-internal class JcefSession(private val engine: BrowserEngine, private val client: CefClient) : WebSession, AutoCloseable {
+/**
+ * One off-screen Chromium as a session: one forwarding handler set, whoever
+ * the listener is — SiteClient's hidden browser, or a page on screen.
+ */
+internal class JcefSession(
+    private val engine: BrowserEngine,
+    private val client: CefClient,
+    /** True for a page Compose paints itself: every frame is kept for it (see [Frame]). */
+    painted: Boolean = false
+) : VisiblePage, AutoCloseable {
+
+    /** One frame as Chromium painted it: BGRA bytes, premultiplied — what Skia's N32 bitmaps hold here. */
+    class Frame(val width: Int, val height: Int, val bytes: ByteArray)
+
+    /** The last frame painted, and a counter that moves with each: PaintedPage recomposes on the counter. */
+    @Volatile var frame: Frame? = null
+        private set
+    private val framesSeen = AtomicLong()
+    private val _frames = MutableStateFlow(0L)
+    val frames: StateFlow<Long> = _frames
+
+    /** The browser itself: PaintedPage's DevTools calls and its canvas come from it. */
+    internal val browser: CefBrowser
+
+    /**
+     * A painted page's viewport, as PaintedPage last sized it (DevTools
+     * params for Emulation.setDeviceMetricsOverride): applied again at every
+     * main-frame load, like the User-Agent, so a browser still coming up
+     * misses nothing. Null for a hidden session.
+     */
+    @Volatile internal var metrics: String? = null
+
+    /**
+     * Where a painted browser's canvas lives, once PaintedPage has given it
+     * one: the window outlives the page's composition and goes with the
+     * browser — after it closes.
+     */
+    @Volatile internal var canvasHost: CanvasHost? = null
 
     override var listener: WebSession.Listener? = null
 
@@ -82,7 +136,6 @@ internal class JcefSession(private val engine: BrowserEngine, private val client
     private val evalCallbacks = ConcurrentHashMap<Long, (String?) -> Unit>()
     private val evalIds = AtomicLong()
 
-    private val browser: CefBrowser
 
     init {
         client.addLoadHandler(object : CefLoadHandlerAdapter() {
@@ -96,6 +149,7 @@ internal class JcefSession(private val engine: BrowserEngine, private val client
                 if (!blankDone && url == "about:blank") return
                 // Applied again for every document: a navigation to another site runs in a new renderer.
                 uaOverride?.let { overrideUserAgent(b, it) }
+                metrics?.let { devtools("Emulation.setDeviceMetricsOverride", it, b) }
                 report { it.onPageStarted(url) }
             }
 
@@ -165,6 +219,17 @@ internal class JcefSession(private val engine: BrowserEngine, private val client
         browser = client.createBrowser("about:blank", true, false)
         // Off-screen, made at once and never shown: that is what loads with nothing on the screen.
         browser.createImmediately()
+        if (painted) {
+            // Frames arrive on Chromium's thread: copied there, and only thread-safe state is touched.
+            browser.renderHandler?.setOnPaintListener { event ->
+                // A <select>'s dropdown is painted as a popup over the page: it is not the page.
+                if (event.popup) return@setOnPaintListener
+                val bytes = ByteArray(event.renderedFrame.remaining()).also { event.renderedFrame.duplicate().get(it) }
+                frame = Frame(event.width, event.height, bytes)
+                // The flow is a StateFlow: a slow collector skips frames rather than queueing them.
+                _frames.value = framesSeen.incrementAndGet()
+            }
+        }
     }
 
     /** A page's navigation: redirected before it loads when the listener says so. True when it was cancelled. */
@@ -203,6 +268,9 @@ internal class JcefSession(private val engine: BrowserEngine, private val client
 
     override fun load(url: String) {
         loading = true
+        // The policy's identity for the host, as SiteClient asks of its own loads: a page on
+        // screen and the hidden sessions then agree, which is what Cloudflare's clearance is bound to.
+        userAgent = SitePolicy.uaFor(url, userAgent)
         ownLoad = url
         whenReady { browser.loadURL(url) }
     }
@@ -219,6 +287,31 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
         // A page that never answers must not hold the ask for good.
         Timer(EVAL_TIMEOUT_MS) {
             evalCallbacks.remove(id)?.let { left -> SwingUtilities.invokeLater { left(null) } }
+        }.apply { isRepeats = false }.start()
+    }
+
+    /**
+     * The cookies a request to [url] carries, as a Cookie header. The jar
+     * is visited on Chromium's thread and answers some time later, so one
+     * read is answered once, shortly after: null when there are none. A
+     * cookie's value is never logged.
+     */
+    override fun cookies(url: String, callback: (String?) -> Unit) {
+        val header = StringBuilder()
+        val any = AtomicBoolean(false)
+        runCatching {
+            CefCookieManager.getGlobalManager()?.visitUrlCookies(url, false, object : CefCookieVisitor {
+                override fun visit(cookie: CefCookie?, count: Int, total: Int, copyOfIndexOrNext: BoolRef?): Boolean {
+                    val name = cookie?.name ?: return true
+                    if (any.get()) header.append("; ")
+                    header.append(name).append('=').append(cookie.value)
+                    any.set(true)
+                    return true
+                }
+            })
+        }.onFailure { DebugLog.log("BROWSER", "could not read the cookies for a page", it) }
+        Timer(COOKIE_READ_MS) {
+            callback(if (any.get()) header.toString() else null)
         }.apply { isRepeats = false }.start()
     }
 
@@ -243,7 +336,15 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
     private fun overrideUserAgent(b: CefBrowser, ua: String) {
         val params = JSONObject().put("userAgent", ua).put("acceptLanguage", "en-US,en")
         mobileMetadata(ua)?.let { params.put("platform", "Android").put("userAgentMetadata", it) }
-        runCatching { b.devToolsClient?.executeDevToolsMethod("Emulation.setUserAgentOverride", params.toString()) }
+        devtools("Emulation.setUserAgentOverride", params.toString(), b)
+    }
+
+    /**
+     * A DevTools command, fire-and-forget: JCEF's futures here never
+     * complete, yet the commands take effect (the spike's finding).
+     */
+    internal fun devtools(method: String, paramsJson: String, b: CefBrowser = browser) {
+        runCatching { b.devToolsClient?.executeDevToolsMethod(method, paramsJson) }
     }
 
     override fun close() = destroy()
@@ -255,11 +356,16 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
         evalCallbacks.keys.toList().forEach { id -> evalCallbacks.remove(id)?.invoke(null) }
         runCatching { browser.close(true) }
         runCatching { client.dispose() }
+        // The canvas's window goes last, with its browser gone: on the Swing thread, where it was made.
+        canvasHost?.let { host -> canvasHost = null; SwingUtilities.invokeLater { host.release() } }
         DebugLog.log("BROWSER", "a hidden browser was released")
     }
 
     companion object {
         const val EVAL_TIMEOUT_MS = 20_000
+
+        /** How long after a page finished its cookies are read back: the visit answers on Chromium's thread. */
+        const val COOKIE_READ_MS = 250
 
         /**
          * What a page's navigator.userAgentData says for the mobile identity

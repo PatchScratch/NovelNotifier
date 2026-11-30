@@ -19,8 +19,8 @@ Done on the desktop (companion 0.2.0, Linux AppImage): a library of its own — 
 
 Still to build on the desktop, in order:
 
-1. **The sites** — Novel Updates and the Japanese sites on the desktop, through the shared series-page template and the hidden browser.
-2. **A page on screen** — the login screens need a visible browser, painted by the app so menus can overlay it.
+1. **The sites** — Novel Updates first, then the Japanese sites, through the shared series-page template and the hidden browser. **Under way (after 0.2.0):** the NU screens are shared source now — the home list, the series page and its template, search, discover, the Lists window and the three web pages compile for the phone and the desktop from one file each, with the phone's behaviour unchanged and gated — and the desktop's NU pane is written and unit-gated. Its first run on a desktop is still to do.
+2. **A page on screen** — the login screens need a visible browser, painted by the app so menus can overlay it. **Written and unit-gated** after 0.2.0 (JCEF's canvas in an off-screen popup window, its frames drawn by Compose, input through DevTools, the page at the UI's density); its first run on a desktop is still to do. One finding is on record: with a desktop identity Novel Updates serves pages the shared scrapers cannot read, so the desktop presents a phone's mobile identity — and needs its own Cloudflare clearance, which only a person can tick.
 3. **The Windows installer** — the Linux build cross-packages a Windows zip; a real installer wants a Windows machine.
 
 Later, each with its own plan: a paged reader that reuses Readium's JavaScript and CSS inside the embedded browser, the sync engine with tray notifications and speech, the fingerprint-gated hidden content, and a self-updater.
