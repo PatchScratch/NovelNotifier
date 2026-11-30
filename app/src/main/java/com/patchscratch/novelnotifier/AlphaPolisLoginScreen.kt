@@ -12,10 +12,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * AlphaPolis login (B4): the one place a browser is needed — a visible
@@ -23,10 +31,17 @@ import androidx.compose.ui.viewinterop.AndroidView
  * the cookie jar this fills (premium chapters the account paid for flow
  * through the same episode_body POST).
  *
- * Login detection: AlphaPolis sets its session via a `remember_*` token
- * cookie family; when it appears, the session is live. The positive rule
- * (a cookie that exists ONLY when logged in) follows the Kakuyomu lesson —
- * never URL-shape detection.
+ * Login detection: the SITE decides, through the bookshelf. After each page
+ * load this asks the question the sync asks — can the session read
+ * /mypage/favorite? ([fetchAlpShelf]) — and reports success only on a
+ * member's answer.
+ *
+ * The rule used to be "a cookie whose name contains `remember_` or
+ * `session` exists". Guests are handed `alpl_v2_front_session` and
+ * `XSRF-TOKEN` on their first page (checked against the live site,
+ * 2026-11-29), so it fired before anyone typed anything: the screen
+ * declared success and closed on a guest, and the app then sat on a
+ * "logged in" flag no sync could ever honour.
  */
 @Composable
 fun AlphaPolisLoginScreen(
@@ -34,9 +49,14 @@ fun AlphaPolisLoginScreen(
     onCancel: () -> Unit,
     // The page to open; defaults to the login page. Pointing it at a
     // logged-in-only page doubles as a session viewer (already logged in
-    // → the cookie rule fires immediately).
+    // → the bookshelf check passes as soon as the page has loaded).
     startUrl: String = "https://www.alphapolis.co.jp/login"
 ) {
+    val scope = rememberCoroutineScope()
+    // One check in flight at a time: a login POST redirects through several
+    // pages, and each of them finishes here.
+    var checking by remember { mutableStateOf(false) }
+
     Column(modifier = Modifier.fillMaxSize().screenInsets()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(8.dp),
@@ -59,14 +79,14 @@ fun AlphaPolisLoginScreen(
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
-                            // Positive rule: a logged-in-only cookie. The
-                            // remember_* family is the site's persistent
-                            // login token (shaped like other Laravel apps);
-                            // verify live against Wayne's session.
-                            val cookies = CookieManager.getInstance()
-                                .getCookie("https://www.alphapolis.co.jp") ?: ""
-                            if (cookies.contains("remember_") || cookies.contains("session")) {
-                                onLoggedIn()
+                            if (url == null || checking) return
+                            checking = true
+                            scope.launch {
+                                val member = withContext(Dispatchers.IO) {
+                                    fetchAlpShelf() is AlpShelf.Works
+                                }
+                                checking = false
+                                if (member) onLoggedIn()
                             }
                         }
                     }

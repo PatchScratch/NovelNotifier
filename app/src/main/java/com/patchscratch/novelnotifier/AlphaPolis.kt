@@ -472,12 +472,112 @@ fun parseAlpBookshelf(html: String): List<AlpWork> {
     return out
 }
 
+/** What the bookshelf fetch came back as. */
+sealed class AlpShelf {
+    /** The shelf as the site lists it — possibly empty (the member favorites nothing). */
+    data class Works(val works: List<AlpWork>) : AlpShelf()
+    /** /mypage/… answered with a redirect to /login: the saved session is dead. */
+    object LoginRequired : AlpShelf()
+    /** The site answered, but not with a bookshelf this build can read. */
+    data class Unreadable(val why: String) : AlpShelf()
+}
+
+/** One page fetch: the body, and where the request ended after redirects. */
+private data class AlpPage(val html: String, val url: String, val code: Int)
+
+private fun isAlpHost(url: String): Boolean {
+    val host = Regex("""^[a-z][a-z0-9+.-]*://([^/?#]+)""", RegexOption.IGNORE_CASE)
+        .find(url)?.groupValues?.get(1)?.lowercase() ?: return false
+    return host == "alphapolis.co.jp" || host.endsWith(".alphapolis.co.jp")
+}
+
+/**
+ * The bookshelf GET, following redirects by hand so the sync learns where
+ * the request ENDS. A dead session is a 302 to /login (verified logged out,
+ * 2026-11-29); the automatic follower turned that into a 200 login page,
+ * which parsed to zero works — and "zero works" was indistinguishable from
+ * an empty shelf. Cookies are re-attached on every hop and never sent off
+ * alphapolis.co.jp. Cookie NAMES are logged, never values.
+ */
+private suspend fun alpFetchShelf(url: String): AlpPage = withContext(Dispatchers.IO) {
+    val cookies = alpCookies()
+    if (cookies.isBlank()) {
+        DebugLog.log("ALP", "bookshelf: NO session cookies for alphapolis — login first")
+    } else {
+        val names = cookies.split(";").map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }
+        DebugLog.log("ALP", "bookshelf: cookie names: $names")
+    }
+    var current = url
+    for (hop in 0 until 5) {
+        val conn = URL(current).openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = false
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 20_000
+        conn.setRequestProperty("User-Agent", ALP_UA)
+        conn.setRequestProperty("Accept-Language", "ja,en-US;q=0.9,en;q=0.8")
+        if (cookies.isNotBlank()) conn.setRequestProperty("Cookie", cookies)
+        val code = conn.responseCode
+        if (code in 300..399) {
+            val location = conn.getHeaderField("Location")
+            conn.disconnect()
+            if (location == null) return@withContext AlpPage("", current, code)
+            current = URL(URL(current), location).toString()
+            DebugLog.log("ALP", "bookshelf redirect $code → " + current.substringBefore('?'))
+            if (!isAlpHost(current)) return@withContext AlpPage("", current, code)
+            continue
+        }
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val raw = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        conn.disconnect()
+        return@withContext AlpPage(raw, current, code)
+    }
+    AlpPage("", current, 0)
+}
+
+/**
+ * What an unreadable shelf page looks like — key NAMES and counts, never
+ * values: the page carries CSRF tokens and the member's name. Enough to
+ * repair the parser from one logged attempt on a device that holds the
+ * session (the pages are login-walled, so nothing else can be inspected).
+ */
+internal fun alpShelfShape(html: String): String {
+    val novelLinks = Regex("""href="(?:https://www\.alphapolis\.co\.jp)?/novel/\d+/\d+"""").findAll(html).count()
+    val objectKeys = Regex("\"([A-Za-z_][A-Za-z0-9_]*)\"\\s*:\\s*\\{").findAll(html)
+        .map { it.groupValues[1] }.distinct().take(60).joinToString(",")
+    return "len=${html.length} paginator=${html.contains("paginator")} " +
+        "items=${Regex("\"items\"\\s*:").containsMatchIn(html)} " +
+        "novelUrls=${Regex("\"url\"\\s*:\\s*\"/novel/\\d+/\\d+\"").containsMatchIn(html)} " +
+        "novelLinks=$novelLinks objectKeys=[$objectKeys]"
+}
+
 /** The logged-in bookshelf (site-native follows; the sync doctrine). */
-suspend fun fetchAlpBookshelf(): List<AlpWork> = try {
-    parseAlpBookshelf(alpFetch("$ALP_BASE/mypage/favorite/index/novel"))
+suspend fun fetchAlpShelf(): AlpShelf = try {
+    val page = alpFetchShelf("$ALP_BASE/mypage/favorite/index/novel")
+    if (SiteSession.alphapolisLoginBounce(page.url)) {
+        DebugLog.log("ALP", "bookshelf: session expired — the site asked for a login")
+        return AlpShelf.LoginRequired
+    }
+    if (page.code !in 200..299) {
+        DebugLog.log("ALP", "bookshelf: HTTP ${page.code} at ${page.url}")
+        return AlpShelf.Unreadable("HTTP ${page.code}")
+    }
+    val works = parseAlpBookshelf(page.html)
+    if (works.isNotEmpty()) {
+        DebugLog.log("ALP", "bookshelf: ${works.size} works (${page.html.length} chars)")
+        return AlpShelf.Works(works)
+    }
+    // No rows: the favorites page itself (its heading is there with or
+    // without favorites, paginator or not) means the shelf is empty;
+    // anything else is a page this build cannot read.
+    if (page.html.contains("お気に入り小説") || page.html.contains("paginator")) {
+        DebugLog.log("ALP", "bookshelf: empty (${page.html.length} chars)")
+        return AlpShelf.Works(emptyList())
+    }
+    DebugLog.log("ALP", "bookshelf unreadable: " + alpShelfShape(page.html))
+    AlpShelf.Unreadable("no bookshelf in the page")
 } catch (e: Exception) {
     DebugLog.log("ALP", "bookshelf fetch failed", e)
-    emptyList()
+    AlpShelf.Unreadable(e.message ?: e.javaClass.simpleName)
 }
 
 // --- rankings + search -------------------------------------------------------------
