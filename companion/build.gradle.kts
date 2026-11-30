@@ -56,8 +56,9 @@ compose.desktop {
             targetFormats(TargetFormat.Deb, TargetFormat.AppImage)
             packageName = "NovelNotifierCompanion"
             packageVersion = "0.1.9"
-            // The companion is a remote control; it ships no browser engine
-            // and stores only the pairing config (host + token) locally.
+            // As a remote control the companion ships no browser engine and
+            // stores only the pairing config (host + token) locally; the
+            // library of its own keeps its index under ~/.novelnotifier-desktop.
             vendor = "PatchScratch"
             licenseFile = rootProject.file("../LICENSE")
             // java.net.http.HttpClient (the API client) lives in java.net.http —

@@ -48,7 +48,9 @@ import java.util.Date
  * source of truth; this app is a big-screen remote control for shelves,
  * series grouping and merging. Every mutation goes through the phone's
  * /api/v1 LAN API, which itself only calls the app's locked store paths —
- * the companion has no library logic of its own and no local index.
+ * as a remote control the companion has no library logic of its own and no
+ * local index. It is also growing a library of its own on this computer
+ * (LocalLibrary, in development), which needs no phone.
  *
  * Run:   companion/gradlew run       (Linux first; same on Windows)
  * Test:  companion/gradlew test

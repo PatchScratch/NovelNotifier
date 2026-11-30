@@ -5,8 +5,9 @@ Linux first, Windows from the same build. The phone stays the **source of
 truth**: every change the companion makes goes over your home network to a
 small authenticated API on the phone (app ≥ this batch, Settings →
 **Desktop companion**), and that API only calls the app's own locked,
-gate-tested operations. The companion has no library logic and no local
-index of its own.
+gate-tested operations. As a remote control, the companion has no library
+logic and no index of its own. It is also growing a library of its own on
+the computer — in development, see below.
 
 ## What it does (batch 1)
 
@@ -21,6 +22,32 @@ index of its own.
 - **Merge suggestions** — same-key collisions and near-identical names
   (the auto-grouping misses). Suggestions only; **every merge needs your
   confirm** — the companion never merges or deletes on its own.
+
+## This computer's library (in development)
+
+The companion can also read epubs that live on the computer itself, with
+no phone involved: **This computer's library** on the connect screen, or
+**This computer** in the top bar when a phone is paired.
+
+- **Choose folder…** — every epub directly in that folder is opened once
+  and indexed; **Rescan** looks for files added since. The epubs are never
+  written to.
+- The list shows **series**, grouped by the app's own title rule and
+  ordered by volume; a series of several volumes lists its volumes first.
+- A chapter opens in a scroll reader with **Previous / Next**, and where
+  you left each volume is remembered.
+- The index is `~/.novelnotifier-desktop/library.json`; the folder is kept
+  in the companion's config.
+
+This is in the source only so far: the packaged AppImage below is still the
+remote control. To try it, run from source. The build needs two artifacts
+published to `~/.m2` by the app's build first:
+
+```bash
+cd readium-jvm && ./gradlew publishToMavenLocal && cd ..
+./gradlew :shared:publishToMavenLocal
+cd companion && ./gradlew run
+```
 
 ## Install / run (Linux)
 
@@ -80,11 +107,16 @@ choice is kept in the config; following the desktop is the default.
 
 ## Layout
 
-Standalone Gradle build (the Android app's build never sees it):
+Standalone Gradle build (the Android app's build never sees it). It takes
+the app's shared code — parsers, the epub serving, the sync rules — and the
+ported Readium parser from `~/.m2`, as `shared-jvm` and `readium-*:3.4.0-jvm1`:
 
 - `src/main/kotlin/…/Model.kt` — mirror of the phone's `/api/v1` JSON.
 - `ApiClient.kt` — the whole wire protocol in one file.
 - `MergeSuggestions.kt` — pure title-similarity logic (unit-tested).
+- `LocalLibrary.kt` — this computer's library: the index, scanning, reading
+  through the shared serving (tested on built EPUBs).
+- `LocalPane.kt` — its screen and the scroll reader.
 - `Main.kt` — Compose Desktop UI.
 - `UiScale.kt` — how large the UI is drawn (unit-tested).
 - `src/test/` — contract tests against a fake phone server.
