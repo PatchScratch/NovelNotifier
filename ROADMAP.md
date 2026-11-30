@@ -15,15 +15,13 @@ Status: **v3.3 released (2026-11-30)**. This page says where the project stands 
 
 ### One codebase for Android, Linux and Windows
 
-The parsing, Cloudflare handling, ePub serving, translation and sync logic already live in a `shared/` module that both platforms compile. Done so far: the shared module, translation editing, prompt files from the series page, two-way sync on the phone's side, Readium's parser ported to the JVM, and an embedded-Chromium spike that settled how a browser sits under the desktop UI.
+Done on the desktop (companion 0.2.0, Linux AppImage): a library of its own — a folder of ePubs read as series → volumes → chapters in a scroll reader, with shelves, search and multi-select; the same prompt / glossary / voices editor the phone has, with a screen to compare and merge the conflict copies a sync keeps; the correction dialog over a chapter's translation; **Sync now**, the other end of the phone's two-way sync; and the embedded browser behind the same interface and queue rules as the phone, downloaded on the first start and told as it happens. The parsing, Cloudflare handling, ePub serving, translation and sync logic live in a `shared/` module that both platforms compile.
 
 Still to build on the desktop, in order:
 
-1. **Shelves** on the library of its own (the folder of ePubs, series → volumes → chapters and the scroll reader are in place).
-2. **The editors** — the same translation editor and the prompt / glossary / voices editor the phone has.
-3. **The sync client** — the other end of the phone's two-way sync, with a screen to compare and merge conflict copies.
-4. **The embedded browser** — hidden behind the scrape queue, painted by the app where a page is shown. Chromium is downloaded on first use, and the first start shows its progress.
-5. **Packaging** — the Linux and Windows installers.
+1. **The sites** — Novel Updates and the Japanese sites on the desktop, through the shared series-page template and the hidden browser.
+2. **A page on screen** — the login screens need a visible browser, painted by the app so menus can overlay it.
+3. **The Windows installer** — the Linux build cross-packages a Windows zip; a real installer wants a Windows machine.
 
 Later, each with its own plan: a paged reader that reuses Readium's JavaScript and CSS inside the embedded browser, the sync engine with tray notifications and speech, the fingerprint-gated hidden content, and a self-updater.
 

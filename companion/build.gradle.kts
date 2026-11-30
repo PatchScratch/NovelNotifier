@@ -84,7 +84,7 @@ compose.desktop {
             // them on Linux, so they stay out of targetFormats.
             targetFormats(TargetFormat.Deb, TargetFormat.AppImage)
             packageName = "NovelNotifierCompanion"
-            packageVersion = "0.1.9"
+            packageVersion = "0.2.0"
             // As a remote control the companion ships no browser engine and
             // stores only the pairing config (host + token) locally; the
             // library of its own keeps its index under ~/.novelnotifier-desktop.

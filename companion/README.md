@@ -1,4 +1,4 @@
-# NovelNotifier Companion (pre-release)
+# NovelNotifier Companion (pre-release, 0.2.0)
 
 Big-screen management app for the NovelNotifier library on your phone —
 Linux first, Windows from the same build. The phone stays the **source of
@@ -6,8 +6,12 @@ truth**: every change the companion makes goes over your home network to a
 small authenticated API on the phone (app ≥ this batch, Settings →
 **Desktop companion**), and that API only calls the app's own locked,
 gate-tested operations. As a remote control, the companion has no library
-logic and no index of its own. It is also growing a library of its own on
-the computer — in development, see below.
+logic and no index of its own.
+
+Since 0.2.0 it is also an app of its own: it reads the epubs on the
+computer (shelves, a reader, corrections to translations), keeps the same
+translation lock files as the phone, and syncs translations with the phone
+when asked. See below.
 
 ## What it does (batch 1)
 
@@ -69,9 +73,8 @@ no phone involved: **This computer's library** on the connect screen, or
 - The index is `~/.novelnotifier-desktop/library.json`; the folder is kept
   in the companion's config.
 
-This is in the source only so far: the packaged AppImage below is still the
-remote control. To try it, run from source. The build needs two artifacts
-published to `~/.m2` by the app's build first:
+This is in the AppImage since 0.2.0. To run from source instead, the build
+needs two artifacts published to `~/.m2` by the app's build first:
 
 ```bash
 cd readium-jvm && ./gradlew publishToMavenLocal && cd ..
@@ -104,6 +107,15 @@ python3 -m http.server 8765 --directory some/folder   # a page and a file named 
 
 It loads the page in a hidden browser, prints what came back (title,
 User-Agent, a script's value, a fetch) and exits.
+
+## What 0.2.0 changed
+
+- This computer's library, the translation files, the correction dialog,
+  **Sync now**, compare-and-merge and the embedded browser — all above.
+- Requests to the phone say their charset, so a Japanese shelf or series
+  name typed here reaches the phone whole. Before 0.2.0 it arrived as `?`.
+- The first start downloads Chromium (see above). Close an older
+  companion before starting this one: they share one config file.
 
 ## Install / run (Linux)
 
