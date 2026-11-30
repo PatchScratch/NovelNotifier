@@ -24,6 +24,7 @@ class ApiClientTest {
     private var lastAuthHeader: String? = null
     private var lastBody: JSONObject? = null
     private var lastPath: String? = null
+    private var lastContentType: String? = null
 
     private val libraryJson = """
         {"ok":true,
@@ -57,7 +58,11 @@ class ApiClientTest {
                         "libraries":[{"id":"default","name":"Library"},{"id":"abc","name":"Light Novels"}]}"""
                 exchange.requestURI.path == "/api/v1/library/default" -> libraryJson
                 exchange.requestMethod == "POST" -> {
-                    lastBody = JSONObject(String(exchange.requestBody.readBytes()))
+                    // As the phone's server decodes it: by the charset the
+                    // request names, US-ASCII when it names none.
+                    lastContentType = exchange.requestHeaders.getFirst("Content-Type")
+                    val charset = Regex("charset=([^;\\s]+)").find(lastContentType.orEmpty())?.groupValues?.get(1) ?: "US-ASCII"
+                    lastBody = JSONObject(String(exchange.requestBody.readBytes(), charset(charset)))
                     """{"ok":true}"""
                 }
                 else -> """{"ok":false,"error":"not found"}"""
@@ -112,6 +117,16 @@ class ApiClientTest {
         api.seriesMerge("s2", "s1")
         assertEquals("/api/v1/series/merge", lastPath)
         assertEquals("s1", lastBody!!.optString("toId"))
+    }
+
+    @Test
+    fun `a request names its charset, so Japanese arrives whole`() {
+        // The phone's server decodes a body by the charset its Content-Type
+        // names — US-ASCII when it names none, and every Japanese character
+        // arrives as a replacement sign (seen live against the rig).
+        api.shelfRename("default", "c1", "読んでいる本")
+        assertTrue(lastContentType.orEmpty().contains("charset=utf-8", ignoreCase = true))
+        assertEquals("読んでいる本", lastBody?.getString("name"))
     }
 
     @Test

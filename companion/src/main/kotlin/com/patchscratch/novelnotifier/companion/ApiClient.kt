@@ -32,7 +32,11 @@ class CompanionApi(baseUrl: String, private val token: String) {
             .header("Accept", "application/json")
         when (method) {
             "GET" -> builder.GET()
-            else -> builder.header("Content-Type", "application/json")
+            // The charset is named, or the phone's server (NanoHTTPD) reads the
+            // body as US-ASCII and every Japanese character arrives as a
+            // replacement sign — found live against the rig, 2026-11-30: a
+            // glossary line crossed as "?????? = Yui".
+            else -> builder.header("Content-Type", "application/json; charset=utf-8")
                 .method(method, HttpRequest.BodyPublishers.ofString(body ?: "{}"))
         }
         val resp = try {
