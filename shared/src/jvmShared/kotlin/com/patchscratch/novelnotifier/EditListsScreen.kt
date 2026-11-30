@@ -1,8 +1,5 @@
 package com.patchscratch.novelnotifier
 
-import android.annotation.SuppressLint
-import android.webkit.CookieManager
-import android.webkit.WebView
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,24 +13,31 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * Full site page in a WebView so the user can create/rename things on the
- * site itself (NU reading lists, Syosetu 分類 via /favnovelmain/editcategory/).
+ * Full site page on screen so the user can create/rename things on the
+ * site itself (NU reading lists, Syosetu 分類 via /favnovelmain/editcategory/)
+ * — a WebView on the phone, the companion's painted browser on the desktop
+ * (Batch 7f: through [rememberVisiblePage]).
  * We do not scrape here — Done just closes. The next refresh picks up site changes.
  */
 @OptIn(ExperimentalMaterial3Api::class)
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun EditListsScreen(
     url: String = "https://www.novelupdates.com/reading-list/",
     title: String = "Edit Lists",
     onBack: () -> Unit
 ) {
+    // Keyed by the URL: another page starts another browser, as the route always did.
+    val page = rememberVisiblePage(url)
+    DisposableEffect(page) {
+        page.load(url)
+        onDispose { page.listener = null }
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -63,31 +67,11 @@ fun EditListsScreen(
             }
         }
     ) { innerPadding ->
-        AndroidView(
+        WebPane(
+            page = page,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            factory = { context ->
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    webViewClient = object : android.webkit.WebViewClient() {
-                        override fun doUpdateVisitedHistory(
-                            view: WebView?, url: String?, isReload: Boolean
-                        ) {
-                            // Every in-page navigation logs its URL — the
-                            // recon instrument for logged-in-only areas (the
-                            // mypage bookshelf link shape, 2026-10-17) and a
-                            // breadcrumb when a Done-flow ends up somewhere
-                            // unexpected.
-                            if (url != null) DebugLog.log("EDITWEB", "→ $url")
-                        }
-                    }
-                    loadUrl(url)
-                }
-            }
+                .padding(innerPadding)
         )
     }
 }

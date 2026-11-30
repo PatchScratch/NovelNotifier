@@ -1,9 +1,5 @@
 package com.patchscratch.novelnotifier
 
-import android.annotation.SuppressLint
-import android.webkit.CookieManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,7 +19,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 
 /**
  * Root-level Cloudflare challenge pane (Phase 4b, replaces the per-screen
@@ -31,49 +27,42 @@ import androidx.compose.ui.viewinterop.AndroidView
  * pacing; a repeat within the cooldown window means a human has to pass the
  * check.
  *
- * A dedicated visible WebView at real layout size from the start (no
- * rescale-and-reload dance). Cookies are app-global via CookieManager, so
- * once the check passes here, the headless scraper's next load clears.
- * The pane auto-detects the solve (page finishes non-CF) and calls
+ * A visible browser at real layout size from the start (no
+ * rescale-and-load dance) — a WebView on the phone, the companion's painted
+ * browser on the desktop, through [rememberVisiblePage] (Batch 7f), with the
+ * scraper's own User-Agent: Cloudflare fingerprints it. Cookies are
+ * app-wide, so once the check passes here, the headless scraper's next load
+ * clears. The pane auto-detects the solve (page finishes non-CF) and calls
  * [onSolved]; "Continue" does the same by hand.
  */
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun ChallengeOverlay(
     challenge: SiteClient.CfChallenge,
     onSolved: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val currentOnSolved by androidx.compose.runtime.rememberUpdatedState(onSolved)
+        val currentOnSolved by rememberUpdatedState(onSolved)
         var solvedNotified = remember { arrayOf(false) }
-        val challengeView = remember(challenge) {
-            WebView(context).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.userAgentString = chromeMobileUserAgent(settings.userAgentString)
-                CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        // Turnstile redirects to the real page on success →
-                        // this finishes non-CF → solved.
-                        view?.evaluateJavascript(SiteClient.PROBE_AND_EXTRACT_JS) { res ->
-                            if (unwrapJsResult(res) != "CF" && !solvedNotified[0]) {
-                                solvedNotified[0] = true
-                                DebugLog.log("CF", "overlay detected challenge solved")
-                                currentOnSolved()
-                            }
+        // One browser per challenge, released when it goes (or changes).
+        val page = rememberVisiblePage(challenge)
+        DisposableEffect(page) {
+            page.userAgent = chromeMobileUserAgent(page.userAgent)
+            val listener = object : WebSession.Listener {
+                override fun onPageFinished(url: String) {
+                    // Turnstile redirects to the real page on success →
+                    // this finishes non-CF → solved.
+                    page.evaluateJavascript(SiteClient.PROBE_AND_EXTRACT_JS) { res ->
+                        if (unwrapJsResult(res) != "CF" && !solvedNotified[0]) {
+                            solvedNotified[0] = true
+                            DebugLog.log("CF", "overlay detected challenge solved")
+                            currentOnSolved()
                         }
                     }
                 }
-                loadUrl(challenge.url)
             }
-        }
-        DisposableEffect(challenge) {
-            onDispose {
-                challengeView.destroy()
-            }
+            page.listener = listener
+            page.load(challenge.url)
+            onDispose { page.listener = null }
         }
         Surface(
             modifier = Modifier
@@ -97,11 +86,11 @@ fun ChallengeOverlay(
                     )
                     TextButton(onClick = onSolved) { Text(t("Continue", "続ける")) }
                 }
-                AndroidView(
+                WebPane(
+                    page = page,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    factory = { challengeView }
+                        .weight(1f)
                 )
             }
         }

@@ -45,7 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.WindowInsets
@@ -183,7 +183,7 @@ private val detailTabMemory = object : LinkedHashMap<String, Int>(64, 0.75f, tru
 
 @Composable
 fun SeriesDetailScreen(state: SeriesDetailState) {
-    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     var tab by remember(state.seriesUrl) {
         mutableIntStateOf(detailTabMemory[state.seriesUrl] ?: 0) // 0 = INFO, 1 = RELEASES
     }
@@ -256,14 +256,7 @@ fun SeriesDetailScreen(state: SeriesDetailState) {
                                     text = { Text(state.openOnSiteLabel) },
                                     onClick = {
                                         showPageMenu = false
-                                        runCatching {
-                                            context.startActivity(
-                                                android.content.Intent(
-                                                    android.content.Intent.ACTION_VIEW,
-                                                    android.net.Uri.parse(state.seriesUrl)
-                                                )
-                                            )
-                                        }
+                                        runCatching { uriHandler.openUri(state.seriesUrl) }
                                     }
                                 )
                             }

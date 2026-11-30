@@ -51,7 +51,7 @@ fun ListOptionsScreen(
     shScanRunning: Boolean = false,
     onToggleShScan: () -> Unit = {}
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val diagnostics = LocalSiteDiagnostics.current
     var draftNotifyOff by remember { mutableStateOf(notifyOff) }
     var draftUpdateOff by remember { mutableStateOf(updateOff) }
     var draftHidden by remember { mutableStateOf(hiddenLists) }
@@ -157,24 +157,24 @@ fun ListOptionsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
-                    TextButton(onClick = {
-                        if (!HostProbeService.probeAlive) HostProbeService.start(context)
-                    }) {
-                        Text(if (HostProbeService.probeAlive) "Probe running — see notification"
-                            else "Probe library sites (one chapter per series)")
+                    // The probes are the phone's; a platform without them keeps the
+                    // section's other controls only.
+                    if (diagnostics.available) {
+                        TextButton(onClick = diagnostics::probeLibrary) {
+                            Text(if (diagnostics.probing) "Probe running — see notification"
+                                else "Probe library sites (one chapter per series)")
+                        }
+                        TextButton(onClick = diagnostics::probeDirectory) {
+                            Text("Probe the full NU groups directory (overnight)")
+                        }
+                        Text(
+                            text = "Walks every host your cached series link to and runs the " +
+                                "real extraction on a chapter — the report (host_probe_report.json) " +
+                                "feeds the anti-copy-protection hardening.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
                     }
-                    TextButton(onClick = {
-                        if (!HostProbeService.probeAlive) HostProbeService.start(context, HostProbeService.MODE_DIRECTORY)
-                    }) {
-                        Text("Probe the full NU groups directory (overnight)")
-                    }
-                    Text(
-                        text = "Walks every host your cached series link to and runs the " +
-                            "real extraction on a chapter — the report (host_probe_report.json) " +
-                            "feeds the anti-copy-protection hardening.",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
                     Text(
                         text = "Scribble Hub-hosted series are ignored in the NU section. " +
                             "The one-time scan visits every uncached series (politely paced) " +

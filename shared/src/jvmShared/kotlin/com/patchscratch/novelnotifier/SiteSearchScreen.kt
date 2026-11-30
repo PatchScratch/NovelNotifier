@@ -28,11 +28,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 
 /**
- * Site search UI (Phase 4b): all scraping lives in [SearchViewModel] on a
- * SiteClient Session — this screen is pure UI. Suggestions fire as you type
+ * Site search UI (Phase 4b): all scraping lives in the shared
+ * [SearchStateHolder] on a SiteClient Session — this screen is pure UI. Suggestions fire as you type
  * (debounced); "Search all" pages through /series-finder, human-paced by
  * explicit load-more and a 1.5 s scroll gap.
  */
@@ -41,7 +40,7 @@ fun SiteSearchScreen(
     onOpenSeries: (Novel) -> Unit,
     onBack: () -> Unit
 ) {
-    val vm = viewModel<SearchViewModel>()
+    val vm = rememberSearchStateHolder()
     val query = vm.query
     val status = vm.status
     val ready = vm.ready

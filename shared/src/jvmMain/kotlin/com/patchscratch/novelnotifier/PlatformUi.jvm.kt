@@ -17,7 +17,6 @@ class BackDispatcher {
     /** Run the top handler. False when none is registered — the app decides what back means then. */
     fun back(): Boolean {
         val handler = synchronized(handlers) { handlers.lastOrNull() } ?: return false
-        if (handler == null) return false
         handler()
         return true
     }

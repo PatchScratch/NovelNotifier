@@ -2,8 +2,6 @@
 
 package com.patchscratch.novelnotifier
 
-import android.content.Context
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,11 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
@@ -100,6 +96,10 @@ fun NovelListScreen(
     onOpenDiscover: () -> Unit = {},
     activeSite: String = "nu",
     onSwitchSite: (String) -> Unit = {},
+    // The switcher's libraries (id to name) and what "New library…" does:
+    // null hides that row where no library is this app's to make.
+    localLibraries: List<Pair<String, String>> = emptyList(),
+    onNewLibrary: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
     onEditLists: () -> Unit,
     onSaveListOptions: (Set<String>, Set<String>) -> Unit,
@@ -113,10 +113,11 @@ fun NovelListScreen(
     // once-a-day throttle).
     onCheckUpdate: () -> Unit = {}
 ) {
-    val context = LocalContext.current
+    val prefs = LocalPrefs.current
+    val files = LocalFiles.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val vm = viewModel<ListViewModel>()
+    val vm = rememberListStateHolder()
 
     // Feed the app-level list names (detail screen's CHANGE LIST picker).
     LaunchedEffect(vm.lists) {
@@ -142,7 +143,6 @@ fun NovelListScreen(
 
     // --- presentation-only state ---
     var showListOptions by remember { mutableStateOf(false) }
-    val prefs = context.getSharedPreferences("novel_prefs", Context.MODE_PRIVATE)
     var layoutMode by remember { mutableStateOf(loadLayoutMode(prefs)) }
     var sortMode by remember { mutableStateOf(loadSortMode(prefs)) }
     var searchQuery by remember { mutableStateOf("") }
@@ -151,7 +151,7 @@ fun NovelListScreen(
     var showInfo by remember { mutableStateOf(false) }
 
     // System back closes the List options overlay instead of leaving the app.
-    BackHandler(enabled = showListOptions) { showListOptions = false }
+    AppBackHandler(enabled = showListOptions) { showListOptions = false }
 
     // The Lists window is its own full screen. return so the drawer is not drawn under it.
     if (showListOptions) {
@@ -182,7 +182,7 @@ fun NovelListScreen(
     // scrape updates the list set.
     val hiddenTitles = remember(nsfwUnlocked, hiddenLists, vm.lists) {
         if (nsfwUnlocked) emptySet()
-        else NsfwFilter.hiddenNuTitles(loadListSnapshot(context).novelsByList, hiddenLists)
+        else hiddenNuTitles(loadListSnapshot(files).novelsByList, hiddenLists)
     }
 
     // Overlay saved cover URLs onto rows that only have a title + chapter.
@@ -232,7 +232,7 @@ fun NovelListScreen(
                 )
                 // Site switcher: providers are segregated workspaces — the
                 // drawer below shows the ACTIVE site's lists and entries.
-                SiteSwitcherChips(activeSite, onSwitchSite)
+                SiteSwitcherChips(activeSite, onSwitchSite, localLibraries, onNewLibrary)
                 HorizontalDivider()
                 NavigationDrawerItem(
                     label = { Text(t("Search Novel Updates  ⌕", "ノベルアップデーツを検索  ⌕")) },

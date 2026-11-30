@@ -1,8 +1,5 @@
 package com.patchscratch.novelnotifier
 
-import android.annotation.SuppressLint
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,10 +50,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 import androidx.compose.material.icons.Icons
@@ -67,9 +62,11 @@ import kotlinx.coroutines.delay
 /**
  * One series: INFO + RELEASES, CHANGE LIST, mark as read, ⋮ Refresh.
  *
- * The scrape lives in [NovelDetailViewModel] on a SiteClient Session; this
- * screen is pure UI over VM state (Phase 4b). `by` delegates need the
- * getValue/setValue imports even though they never appear as calls.
+ * The scrape lives in the shared [NovelDetailStateHolder] on a SiteClient
+ * Session; this screen is pure UI over its state (Phase 4b). `by` delegates
+ * need the getValue/setValue imports even though they never appear as calls.
+ * Shared by both apps since Batch 7f: what is the phone's own — chapters
+ * held offline, downloads, AI covers — comes in through LocalSeriesHost.
  *
  * Paint order:
  *   1. Load series_cache/<hash>.json if present so INFO/RELEASES appear
@@ -88,7 +85,6 @@ import kotlinx.coroutines.delay
  * (browser mode, Phase 3.1); ⋮ still offers Open on Novel Updates externally.
  */
 @OptIn(ExperimentalMaterial3Api::class)
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun NovelDetailScreen(
     novel: Novel,
@@ -102,8 +98,10 @@ fun NovelDetailScreen(
     onOpenReader: (chapters: List<Release>, startIndex: Int, meta: BookMeta?) -> Unit = { _, _, _ -> },
     onBackClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    val vm = viewModel<NovelDetailViewModel>()
+    val prefs = LocalPrefs.current
+    val files = LocalFiles.current
+    val host = LocalSeriesHost.current
+    val vm = rememberNovelDetailStateHolder()
     // page = INFO + RELEASES we currently show. Starts empty, then cache, then scrape.
     val page = vm.page
     val listStatus = vm.listStatus
@@ -121,13 +119,13 @@ fun NovelDetailScreen(
     // and are skipped by the reader/bulk (reading order is filtered too, so
     // ‹ Prev / Next › and "Download all" only cover the chosen groups).
     var groupOff by remember(novel.seriesUrl) {
-        mutableStateOf(loadGroupOff(context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE), novel.seriesUrl))
+        mutableStateOf(loadGroupOff(prefs, novel.seriesUrl))
     }
     var showGroups by remember { mutableStateOf(false) }
     fun toggleGroup(name: String) {
         val next = if (name in groupOff) groupOff - name else groupOff + name
         groupOff = next
-        saveGroupOff(context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE), novel.seriesUrl, next)
+        saveGroupOff(prefs, novel.seriesUrl, next)
     }
     var showChangeList by remember { mutableStateOf(false) }
     var showPageMenu by remember { mutableStateOf(false) }
@@ -169,31 +167,28 @@ fun NovelDetailScreen(
     // NU metadata translation (Wayne, 2026-10-21): default OFF — English in,
     // English out; ML Kit round-trips were pure overhead ("9 queued" lag).
     var nuMetaXlate by remember {
-        mutableStateOf(
-            context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE)
-                .getBoolean("nu_meta_xlate", false)
-        )
+        mutableStateOf(prefs.getBoolean("nu_meta_xlate", false))
     }
     // Site-ToC override state (Wayne, 2026-10-20): mirrors the reader's
     // Chapter-list submenu choice; RELEASES and reader open from it.
     var tocActive by remember(novel.seriesUrl) {
-        mutableStateOf(ReaderTocStore.sourceOf(novel.seriesUrl, context.filesDir) == "toc")
+        mutableStateOf(ReaderTocStore.sourceOf(novel.seriesUrl, files) == "toc")
     }
     var tocList by remember(novel.seriesUrl) {
-        mutableStateOf(ReaderTocStore.chaptersOf(novel.seriesUrl, context.filesDir))
+        mutableStateOf(ReaderTocStore.chaptersOf(novel.seriesUrl, files))
     }
     // Offline state per row (Wayne, 2026-10-20): RELEASES shows what is
     // stored; refreshed as the list size or store changes.
     var storedUrls by remember(novel.seriesUrl) { mutableStateOf<Set<String>>(emptySet()) }
     var translatedUrls by remember(novel.seriesUrl) { mutableStateOf<Set<String>>(emptySet()) }
     var storedLabels by remember(novel.seriesUrl) { mutableStateOf<List<String>>(emptyList()) }
+    var storedCount by remember(novel.seriesUrl) { mutableStateOf(0) }
     LaunchedEffect(novel.seriesUrl, page.releases.size, tocList?.size) {
-        val docs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            EpubStore.readAllStoredDocs(context, novel.seriesUrl)
-        }
+        val docs = host.storedChapters(files, novel.seriesUrl)
         storedUrls = docs.map { it.url }.toSet()
-        translatedUrls = docs.filter { !it.translation.isNullOrEmpty() }.map { it.url }.toSet()
+        translatedUrls = docs.filter { it.translated }.map { it.url }.toSet()
         storedLabels = docs.map { it.label }
+        storedCount = docs.size
         DebugLog.log("EPUB", "stored-state ${novel.seriesUrl}: ${docs.size} docs")
     }
     // Permalink-vs-extnu (Wayne, 2026-10-20: "NU does not detect
@@ -204,7 +199,7 @@ fun NovelDetailScreen(
     fun storedHit(url: String, label: String): Boolean {
         if (url in storedUrls) return true
         // extnu→permalink bridge: the reader's cover hop learns the pair.
-        ReaderTocStore.mappedUrl(novel.seriesUrl, url, context.filesDir)?.let {
+        ReaderTocStore.mappedUrl(novel.seriesUrl, url, files)?.let {
             if (it in storedUrls) return true
         }
         val norm = label.trim().lowercase()
@@ -234,7 +229,7 @@ fun NovelDetailScreen(
                 // The tick's extnu link → the site permalink the reader's
                 // cover hop learned (one file read, not one per row).
                 val bridged = url.takeIf { it.isNotBlank() }
-                    ?.let { ReaderTocStore.mappedUrl(novel.seriesUrl, it, context.filesDir) }
+                    ?.let { ReaderTocStore.mappedUrl(novel.seriesUrl, it, files) }
                 val key = label.takeIf { it.isNotBlank() }?.let(::chapterKey)
                 fun matchesTick(r: Release): Boolean {
                     if (url.isNotBlank() && r.url == url) return true
@@ -279,11 +274,6 @@ fun NovelDetailScreen(
         if (release.url.isBlank()) return
         val at = readingOrder.indexOfFirst { it.url == release.url && it.chapter == release.chapter }
         onOpenReader(readingOrder, at, bookMeta)
-    }
-
-    fun openUrl(url: String) {
-        if (url.isBlank()) return
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
     /** Turn on the session and ask it for [pageNumber] of the RELEASES table. */
@@ -381,7 +371,7 @@ fun NovelDetailScreen(
                         // marks cannot undo it.
                         if (thisNum > 0 && lastReadNum > 0 && thisNum < lastReadNum) {
                             recordReadFloor(
-                                context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE),
+                                prefs,
                                 novel.title, thisNum
                             )
                             vm.listStatus = "Moving read position back to ${release.chapter}…"
@@ -400,7 +390,7 @@ fun NovelDetailScreen(
                         if (below != null) {
                             onSetLastRead(below.chapter, below.url, true)
                             recordReadFloor(
-                                context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE),
+                                prefs,
                                 novel.title, chapterNum(below.chapter)
                             )
                             vm.queueReadMarker(rid = below.rid, chapter = null)
@@ -408,7 +398,7 @@ fun NovelDetailScreen(
                         } else {
                             onSetLastRead(release.chapter, release.url, false)
                             recordReadFloor(
-                                context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE),
+                                prefs,
                                 novel.title, 0
                             )
                             vm.queueReadMarker(rid = "0", chapter = null)
@@ -431,8 +421,7 @@ fun NovelDetailScreen(
             translateMeta = nuMetaXlate,
             onToggleTranslateMeta = {
                 nuMetaXlate = !nuMetaXlate
-                context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE)
-                    .edit().putBoolean("nu_meta_xlate", nuMetaXlate).apply()
+                prefs.edit { putBoolean("nu_meta_xlate", nuMetaXlate) }
             },
             seriesUrl = novel.seriesUrl,
             onBack = onBackClick,
@@ -487,8 +476,7 @@ fun NovelDetailScreen(
                 // any custom-art replacement once a series had ANY cover,
                 // including our own earlier generations). The button's own
                 // label tracks state: Generate → Regenerate for ours.
-                GenerateCoverButton(
-                    context = context,
+                host.CoverArt(
                     seriesUrl = novel.seriesUrl,
                     title = page.title.ifBlank { novel.title },
                     author = page.author,
@@ -556,7 +544,7 @@ fun NovelDetailScreen(
                         )
                         TextButton(onClick = {
                             val next = !tocActive
-                            ReaderTocStore.setSource(context.filesDir, novel.seriesUrl, if (next) "toc" else "nu")
+                            ReaderTocStore.setSource(files, novel.seriesUrl, if (next) "toc" else "nu")
                             tocActive = next
                         }) {
                             Text(
@@ -567,97 +555,101 @@ fun NovelDetailScreen(
                     // Downloads (Wayne, 2026-10-20): missing-only bulk + force
                     // re-download behind one section; rows above show stored
                     // state per chapter.
-                    var showDownloads by remember(novel.seriesUrl) { mutableStateOf(false) }
-                    TextButton(onClick = { showDownloads = true }) {
-                        Text(t("Downloads ▸", "ダウンロード ▸"))
-                    }
-                    if (showDownloads) {
-                        val active = readingOrder
-                        val missing = active.count { it.url !in storedUrls }
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { showDownloads = false },
-                            title = { Text(t("Downloads", "ダウンロード")) },
-                            text = {
-                                Column {
-                                    Text(
-                                        t("Stored: ", "保存済み：") + "${active.size - missing} / ${active.size}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.padding(bottom = 8.dp)
-                                    )
-                                    androidx.compose.material3.TextButton(
-                                        onClick = {
-                                            showDownloads = false
-                                            if (missing == 0) {
-                                                vm.listStatus = "Nothing missing — all stored"
-                                            } else {
-                                                EpubBulkService.start(
-                                                    context,
-                                                    BulkJob(
-                                                        seriesTitle = novel.title,
-                                                        seriesUrl = novel.seriesUrl,
-                                                        chapters = active.filter { it.url !in storedUrls }
-                                                            .map { BulkChapter(it.url, it.chapter) },
-                                                        meta = bookMeta
-                                                    )
-                                                )
-                                                vm.listStatus = "Downloading $missing missing chapters"
-                                            }
-                                        },
-                                        enabled = missing > 0
-                                    ) { Text(t("Download missing only", "不足分のみ取得") + " ($missing)") }
-                                    androidx.compose.material3.TextButton(onClick = {
-                                        showDownloads = false
-                                        EpubBulkService.start(
-                                            context,
-                                            BulkJob(
-                                                seriesTitle = novel.title,
-                                                seriesUrl = novel.seriesUrl,
-                                                chapters = active.map { BulkChapter(it.url, it.chapter) },
-                                                meta = bookMeta,
-                                                refresh = true
-                                            )
-                                        )
-                                        vm.listStatus = "Force re-downloading ${active.size} chapters"
-                                    }) { Text(t("Force re-download all (update)", "全話強制再取得（更新）") + " (${active.size})") }
-                                }
-                            },
-                            confirmButton = {
-                                androidx.compose.material3.TextButton(onClick = { showDownloads = false }) {
-                                    Text(t("Close", "閉じる"))
-                                }
-                            }
-                        )
-                    }
-                    // Cleanup control: a bad harvest can store wrong-series
-                    // chapters under this series — wipe and re-download.
-                    val storedN = EpubStore.storedCount(context, novel.seriesUrl)
-                    if (storedN > 0) {
-                        var confirmWipe by remember(novel.seriesUrl) { mutableStateOf(false) }
-                        TextButton(onClick = { confirmWipe = true }) {
-                            Text("Delete stored ($storedN)")
+                    // Only where chapters are held offline.
+                    if (host.holdsChapters) {
+                        var showDownloads by remember(novel.seriesUrl) { mutableStateOf(false) }
+                        TextButton(onClick = { showDownloads = true }) {
+                            Text(t("Downloads ▸", "ダウンロード ▸"))
                         }
-                        if (confirmWipe) {
+                        if (showDownloads) {
+                            val active = readingOrder
+                            val missing = active.count { it.url !in storedUrls }
                             androidx.compose.material3.AlertDialog(
-                                onDismissRequest = { confirmWipe = false },
-                                title = { Text("Delete stored chapters?") },
-                                text = { Text("Removes all $storedN stored chapters and their translations for this series. Bookmarks stay.") },
-                                confirmButton = {
-                                    androidx.compose.material3.TextButton(onClick = {
-                                        confirmWipe = false
-                                        scope.launch {
-                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                EpubStore.deleteSeries(context, novel.seriesUrl)
-                                            }
-                                        }
-                                        vm.listStatus = "Stored chapters deleted"
-                                    }) { Text("Delete") }
+                                onDismissRequest = { showDownloads = false },
+                                title = { Text(t("Downloads", "ダウンロード")) },
+                                text = {
+                                    Column {
+                                        Text(
+                                            t("Stored: ", "保存済み：") + "${active.size - missing} / ${active.size}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.padding(bottom = 8.dp)
+                                        )
+                                        androidx.compose.material3.TextButton(
+                                            onClick = {
+                                                showDownloads = false
+                                                if (missing == 0) {
+                                                    vm.listStatus = "Nothing missing — all stored"
+                                                } else {
+                                                    host.startBulk(
+                                                        files,
+                                                        BulkJob(
+                                                            seriesTitle = novel.title,
+                                                            seriesUrl = novel.seriesUrl,
+                                                            chapters = active.filter { it.url !in storedUrls }
+                                                                .map { BulkChapter(it.url, it.chapter) },
+                                                            meta = bookMeta
+                                                        )
+                                                    )
+                                                    vm.listStatus = "Downloading $missing missing chapters"
+                                                }
+                                            },
+                                            enabled = missing > 0
+                                        ) { Text(t("Download missing only", "不足分のみ取得") + " ($missing)") }
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            showDownloads = false
+                                            host.startBulk(
+                                                        files,
+                                                BulkJob(
+                                                    seriesTitle = novel.title,
+                                                    seriesUrl = novel.seriesUrl,
+                                                    chapters = active.map { BulkChapter(it.url, it.chapter) },
+                                                    meta = bookMeta,
+                                                    refresh = true
+                                                )
+                                            )
+                                            vm.listStatus = "Force re-downloading ${active.size} chapters"
+                                        }) { Text(t("Force re-download all (update)", "全話強制再取得（更新）") + " (${active.size})") }
+                                    }
                                 },
-                                dismissButton = {
-                                    androidx.compose.material3.TextButton(onClick = { confirmWipe = false }) { Text("Cancel") }
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(onClick = { showDownloads = false }) {
+                                        Text(t("Close", "閉じる"))
+                                    }
                                 }
                             )
                         }
+                        // Cleanup control: a bad harvest can store wrong-series
+                        // chapters under this series — wipe and re-download.
+                                            if (storedCount > 0) {
+                            var confirmWipe by remember(novel.seriesUrl) { mutableStateOf(false) }
+                            TextButton(onClick = { confirmWipe = true }) {
+                                Text("Delete stored ($storedCount)")
+                            }
+                            if (confirmWipe) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { confirmWipe = false },
+                                    title = { Text("Delete stored chapters?") },
+                                    text = { Text("Removes all $storedCount stored chapters and their translations for this series. Bookmarks stay.") },
+                                    confirmButton = {
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            confirmWipe = false
+                                            scope.launch {
+                                                host.deleteStored(files, novel.seriesUrl)
+                                                // The store no longer holds them: the rows say so at once.
+                                                storedUrls = emptySet(); translatedUrls = emptySet(); storedLabels = emptyList()
+                                                storedCount = 0
+                                                vm.listStatus = "Stored chapters deleted"
+                                        }
+                                        }) { Text("Delete") }
+                                    },
+                                    dismissButton = {
+                                        androidx.compose.material3.TextButton(onClick = { confirmWipe = false }) { Text("Cancel") }
+                                    }
+                                )
+                            }
+                        }
                     }
+
                     val moreLeft = loadedPage < maxPage
                     when {
                         pageLoadFailed -> {
@@ -725,8 +717,7 @@ fun NovelDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     groupOff = emptySet()
-                    saveGroupOff(
-                        context.getSharedPreferences("novel_prefs", android.content.Context.MODE_PRIVATE),
+                    saveGroupOff(prefs,
                         novel.seriesUrl, emptySet()
                     )
                     showGroups = false

@@ -117,7 +117,8 @@ class MainActivity : FragmentActivity() {
                         LocalListState provides viewModel<ListViewModel>(),
                         LocalNovelDetailState provides viewModel<NovelDetailViewModel>(),
                         LocalSearchState provides viewModel<SearchViewModel>(),
-                        LocalSeriesHost provides AndroidSeriesHost(this)
+                        LocalSeriesHost provides AndroidSeriesHost(this),
+                        LocalSiteDiagnostics provides AndroidSiteDiagnostics(this)
                     ) {
                         NovelApp(
                             onThemeChange = { themeMode = it },
@@ -779,6 +780,12 @@ fun NovelApp(
                         onFinished = { title, ok -> nu.onChapterFetchFinished(title, ok) }
                     )
                 }
+                // Site switcher libraries (Wayne, 2026-10-21): each library is
+                // a site in the dropdown. Read at composition.
+                val switcherLibraries = remember(app.activeSite) {
+                    runCatching { LocalLibraryStore.libraries(context).map { it.id to it.name } }
+                        .getOrDefault(emptyList())
+                }
                 NovelListScreen(
                     rssNovels = nu.novels,
                     rssStatus = nu.statusMessage,
@@ -803,6 +810,13 @@ fun NovelApp(
                     onOpenDiscover = { router.push(Route.Discover) },
                     activeSite = app.activeSite,
                     onSwitchSite = { app.switchSite(it) },
+                    // The switcher's libraries, read at composition as the
+                    // menu always did, and its "New library…" action.
+                    localLibraries = switcherLibraries,
+                    onNewLibrary = {
+                        val lib = LocalLibraryStore.addLibrary(context, t("New Library", "新しいライブラリ"))
+                        app.switchSite("local:${lib.id}")
+                    },
                     onOpenSettings = { app.openSettings("nu") },
                     onCheckUpdate = { app.checkForAppUpdate(context, manual = true) },
                     onEditLists = { router.push(Route.EditLists()) },
