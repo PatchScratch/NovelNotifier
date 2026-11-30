@@ -108,6 +108,10 @@ class AppState {
     var localQuery by mutableStateOf("")
     var localSelection by mutableStateOf<Set<String>>(emptySet())
     val local by lazy { LocalLibrary(File(System.getProperty("user.home"), ".novelnotifier-desktop")) }
+    // The lock-file editor: open for the picked series, or for the global layer alone.
+    var localLocksOpen by mutableStateOf(false)
+    var localLocksFor by mutableStateOf<LocalLibrary.Series?>(null)
+    val localLocks by lazy { LocalLockFiles(File(System.getProperty("user.home"), ".novelnotifier-desktop")) }
 }
 
 /** Series currently visible under filter+query+sort (pure in-memory). */

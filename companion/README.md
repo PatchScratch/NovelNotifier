@@ -41,6 +41,12 @@ no phone involved: **This computer's library** on the connect screen, or
   unshelves its series. The rules are the phone's own — `Categories` in the
   shared module — and the index keeps the shelves beside the books.
 - The search box filters by series, volume and author names.
+- **Translation files…** — the novel-mill style `prompt.txt`,
+  `glossary.txt` and `voices.txt`: a global layer and one per picked series,
+  the same files in the same layout the phone keeps (`LockFiles`, shared —
+  under `~/.novelnotifier-desktop/xlate`). Each change saves its own file,
+  whole and at once. Nothing translates on the desktop yet; these are for
+  the sync and the translator to come.
 - A chapter opens in a scroll reader with **Previous / Next**, and where
   you left each volume is remembered.
 - The index is `~/.novelnotifier-desktop/library.json`; the folder is kept
@@ -124,6 +130,9 @@ ported Readium parser from `~/.m2`, as `shared-jvm` and `readium-*:3.4.0-jvm1`:
 - `LocalLibrary.kt` — this computer's library: the index, scanning, reading
   through the shared serving, its shelves (tested on built EPUBs).
 - `LocalPane.kt` — its screen and the scroll reader.
+- `LocalLockFiles.kt` — the translation lock files of this computer's
+  library, on the shared `LockFiles` (tested).
+- `LocalLockPane.kt` — their editor.
 - `Main.kt` — Compose Desktop UI.
 - `UiScale.kt` — how large the UI is drawn (unit-tested).
 - `src/test/` — contract tests against a fake phone server.

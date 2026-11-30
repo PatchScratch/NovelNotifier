@@ -384,6 +384,11 @@ fun LocalLibraryPane(state: AppState) {
                         Text("Rescan")
                     }
                 }
+                // The lock files: the picked series' layer under the global one, or the global one alone.
+                TextButton(
+                    onClick = { state.localLocksFor = state.localSeriesPicked; state.localLocksOpen = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) { Text("Translation files…") }
                 LocalShelfRail(state)
                 OutlinedTextField(
                     state.localQuery, { state.localQuery = it },
@@ -590,4 +595,5 @@ fun LocalLibraryPane(state: AppState) {
             }
         }
     }
+    if (state.localLocksOpen) LocalLockFilesEditor(state)
 }
