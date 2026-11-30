@@ -406,7 +406,7 @@ fun LocalLibraryPane(state: AppState) {
                 LocalShelfRail(state)
                 OutlinedTextField(
                     state.localQuery, { state.localQuery = it },
-                    placeholder = { Text("Search series, volumes, authors") },
+                    placeholder = { Text("Search this library") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
                 )
@@ -464,11 +464,12 @@ fun LocalLibraryPane(state: AppState) {
                                 Column {
                                     Text(series.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     val count = if (series.volumes.size == 1) "1 volume · ${first.chapters} chapters" else "${series.volumes.size} volumes"
+                                    // The shelf leads the line: last, a long author or count cut it off.
                                     Text(
                                         listOfNotNull(
+                                            shelves.shelfNameOf(series.id),
                                             series.volumes.firstOrNull { it.author.isNotBlank() }?.author,
-                                            count,
-                                            shelves.shelfNameOf(series.id)
+                                            count
                                         ).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
