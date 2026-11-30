@@ -3,6 +3,7 @@ package com.patchscratch.novelnotifier.companion
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.patchscratch.novelnotifier.EpubServing
+import com.patchscratch.novelnotifier.LibraryTitles
 import com.patchscratch.novelnotifier.TranslationEdits
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,6 +55,13 @@ class LocalLibrary(private val home: File) {
         val images: List<Pair<Int, ImageBitmap>>
     )
 
+    /**
+     * A series of the library: the volumes whose titles name it — by the
+     * phone's own rule, LibraryTitles — in volume order, with whatever the
+     * reader renamed or described it with.
+     */
+    data class Series(val id: String, val name: String, val volumes: List<Book>, val description: String)
+
     private val httpClient by lazy { DefaultHttpClient() }
     private val retriever by lazy { AssetRetriever(httpClient) }
     private val opener by lazy {
@@ -67,9 +75,17 @@ class LocalLibrary(private val home: File) {
     private val indexFile get() = File(home, "library.json")
 
     /** Every book in the index, by title. Empty before the first [scan]. */
-    fun books(): List<Book> = synchronized(indexLock) { readIndex() }.sortedBy { it.title.lowercase() }
+    fun books(): List<Book> = synchronized(indexLock) { booksOf(index()) }.sortedBy { it.title.lowercase() }
 
     fun book(path: String): Book? = books().firstOrNull { it.path == path }
+
+    /** Every series the indexed books that are still there name, by name. */
+    fun series(): List<Series> = synchronized(indexLock) { seriesOf(index()) }
+
+    /** Give a series a name of the reader's own; a blank one gives the title rule's back. */
+    fun renameSeries(id: String, name: String) = editSeries(id) { it.put("name", name.trim()) }
+
+    fun describeSeries(id: String, description: String) = editSeries(id) { it.put("description", description.trim()) }
 
     /**
      * Open every epub directly under [folder] that the index does not hold,
@@ -77,7 +93,7 @@ class LocalLibrary(private val home: File) {
      * Nothing is ever removed from the index here.
      */
     suspend fun scan(folder: File): Scan {
-        val known = synchronized(indexLock) { readIndex().map { it.path }.toSet() }
+        val known = synchronized(indexLock) { booksOf(index()).map { it.path }.toSet() }
         val files = folder.listFiles { f -> f.isFile && f.name.endsWith(".epub", ignoreCase = true) }
             .orEmpty().filter { it.absolutePath !in known }.sortedBy { it.name }
         val added = mutableListOf<Book>()
@@ -93,17 +109,19 @@ class LocalLibrary(private val home: File) {
             )
         }
         // (A file that would not open is looked at again next time; the index itself is only written when it grows.)
-        if (added.isNotEmpty()) synchronized(indexLock) { writeIndex(readIndex() + added) }
+        if (added.isNotEmpty()) synchronized(indexLock) {
+            val arr = index().optJSONArray("books") ?: JSONArray().also { index().put("books", it) }
+            added.forEach { b ->
+                arr.put(JSONObject().put("path", b.path).put("title", b.title).put("author", b.author)
+                    .put("chapters", b.chapters).put("last", b.lastChapter))
+            }
+            save()
+        }
         return Scan(added, failed)
     }
 
     /** Note where the reader is in a book, so the next session opens it there. */
-    fun markRead(book: Book, chapter: Int) {
-        synchronized(indexLock) {
-            val all = readIndex()
-            writeIndex(all.map { if (it.path == book.path) it.copy(lastChapter = chapter) else it })
-        }
-    }
+    fun markRead(book: Book, chapter: Int) = synchronized(indexLock) { updateBook(book) { it.put("last", chapter) } }
 
     /** THE chapter list of a book: its own ToC, or its reading order. */
     suspend fun chapters(book: Book): List<Pair<String, String>> {
@@ -146,24 +164,74 @@ class LocalLibrary(private val home: File) {
 
     // --- the index ------------------------------------------------------------
 
-    private fun readIndex(): List<Book> {
-        if (!indexFile.isFile) return emptyList()
-        return runCatching {
-            val arr = JSONObject(indexFile.readText()).optJSONArray("books") ?: return emptyList()
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                Book(o.optString("path"), o.optString("title"), o.optString("author"), o.optInt("chapters", 0), o.optInt("last", 0))
-            }
-        }.getOrDefault(emptyList())
+    // --- the index ------------------------------------------------------------
+    // One JSON document under [home], read once and written whole, atomically:
+    //   { "version": 1,
+    //     "books":  [ {path, title, author, chapters, last} ],
+    //     "series": [ {id, name, description} ] }
+    // The series notes hold only what the reader set by hand; a series'
+    // volumes come from its books' titles, so nothing is ever duplicated.
+
+    private var index: JSONObject? = null
+
+    private fun index(): JSONObject {
+        index?.let { return it }
+        val loaded = if (indexFile.isFile) runCatching { JSONObject(indexFile.readText()) }.getOrNull() else null
+        return (loaded ?: JSONObject())
+            .put("version", 1)
+            .put("books", loaded?.optJSONArray("books") ?: JSONArray())
+            .put("series", loaded?.optJSONArray("series") ?: JSONArray())
+            .also { index = it }
     }
 
-    private fun writeIndex(books: List<Book>) {
-        home.mkdirs()
-        val arr = JSONArray()
-        books.forEach {
-            arr.put(JSONObject().put("path", it.path).put("title", it.title).put("author", it.author)
-                .put("chapters", it.chapters).put("last", it.lastChapter))
+    private fun booksOf(o: JSONObject): List<Book> {
+        val arr = o.optJSONArray("books") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val b = arr.optJSONObject(i) ?: return@mapNotNull null
+            Book(b.optString("path"), b.optString("title"), b.optString("author"), b.optInt("chapters", 0), b.optInt("last", 0))
         }
-        TranslationEdits.writeTextAtomic(indexFile, JSONObject().put("version", 1).put("books", arr).toString())
+    }
+
+    private fun seriesOf(o: JSONObject): List<Series> {
+        val notes = HashMap<String, JSONObject>()
+        o.optJSONArray("series")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { notes[it.optString("id")] = it }
+        }
+        // A book whose file is gone is not listed until it is back; its entry, and where
+        // the reader left it, stay in the index.
+        return booksOf(o).filter { File(it.path).isFile }.groupBy { LibraryTitles.seriesKey(it.title) }.map { (key, volumes) ->
+            val ordered = volumes.sortedWith(compareBy({ LibraryTitles.volumeNumber(it.title) }, { it.title }))
+            val note = notes[key]
+            Series(
+                key,
+                note?.optString("name").orEmpty().ifBlank { LibraryTitles.strippedTitle(ordered.first().title) },
+                ordered,
+                note?.optString("description").orEmpty()
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    private fun save() {
+        home.mkdirs()
+        TranslationEdits.writeTextAtomic(indexFile, index().toString())
+    }
+
+    /** Change [book]'s entry and save. */
+    private fun updateBook(book: Book, change: (JSONObject) -> Unit) {
+        val arr = index().optJSONArray("books") ?: return
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("path") == book.path) { change(o); break }
+        }
+        save()
+    }
+
+    /** Change a series' note, made if it has none, and save. */
+    private fun editSeries(id: String, change: (JSONObject) -> Unit) {
+        val arr = index().optJSONArray("series") ?: JSONArray().also { index().put("series", it) }
+        val note = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.firstOrNull { it.optString("id") == id }
+            ?: JSONObject().put("id", id).also { arr.put(it) }
+        change(note)
+        save()
     }
 }

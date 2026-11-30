@@ -85,7 +85,10 @@ class AppState {
     // Batch 7: the desktop's own library, which needs no phone. Its index
     // lives under the home directory; the books stay where they are.
     var localView by mutableStateOf(false)
-    var localBooks by mutableStateOf<List<LocalLibrary.Book>>(emptyList())
+    var localSeries by mutableStateOf<List<LocalLibrary.Series>>(emptyList())
+    var localSeriesPicked by mutableStateOf<LocalLibrary.Series?>(null)
+    // A series of several volumes, before one is picked: its volumes are listed.
+    var localVolumes by mutableStateOf<List<LocalLibrary.Book>?>(null)
     var localBook by mutableStateOf<LocalLibrary.Book?>(null)
     var localChapters by mutableStateOf<List<Pair<String, String>>>(emptyList())
     var localIndex by mutableStateOf(0)

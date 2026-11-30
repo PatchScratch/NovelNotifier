@@ -197,4 +197,51 @@ class LocalLibraryTest {
         // read back by the next session
         assertEquals(1, LocalLibrary(temporaryFolder.root.resolve("home")).books().single().lastChapter)
     }
+
+    @Test
+    fun volumesAreGroupedIntoSeriesByThePhoneSTitleRule() = runBlocking {
+        val folder = temporaryFolder.newFolder("books")
+        writeEpub(File(folder, "c.epub"), "Re:Zero −Starting Life− Vol. 2", "")
+        writeEpub(File(folder, "a.epub"), "Re:Zero −Starting Life− Vol. 10", "")
+        writeEpub(File(folder, "b.epub"), "Re:Zero −Starting Life− (LN) Vol. 3", "")
+        writeEpub(File(folder, "d.epub"), "86", "")
+        val library = LocalLibrary(temporaryFolder.newFolder("home"))
+        library.scan(folder)
+
+        val series = library.series()
+        assertEquals(listOf("86", "Re:Zero −Starting Life−"), series.map { it.name })
+        val rezero = series.first { it.name.startsWith("Re:Zero") }
+        // in volume order whatever the files were called; the qualifier after the volume does not split it
+        assertEquals(listOf(2, 3, 10), rezero.volumes.map { com.patchscratch.novelnotifier.LibraryTitles.volumeNumber(it.title) })
+
+        // a name and a description of the reader's own are kept: a new session over the same home sees them
+        library.renameSeries(rezero.id, "Re:Zero")
+        library.describeSeries(rezero.id, "Dying a lot.")
+        val again = LocalLibrary(temporaryFolder.root.resolve("home")).series().first { it.id == rezero.id }
+        assertEquals("Re:Zero", again.name)
+        assertEquals("Dying a lot.", again.description)
+        assertEquals(3, again.volumes.size)
+        // and the title rule's name comes back with a blank one
+        library.renameSeries(rezero.id, "")
+        assertEquals("Re:Zero −Starting Life−", library.series().first { it.id == rezero.id }.name)
+    }
+
+    @Test
+    fun aBookWhoseFileIsGoneIsNotListedUntilItIsBack() = runBlocking {
+        val folder = temporaryFolder.newFolder("books")
+        val gone = File(folder, "gone.epub")
+        writeEpub(gone, "Gone Book", "")
+        writeEpub(File(folder, "kept.epub"), "Kept Book", "")
+        val library = LocalLibrary(temporaryFolder.newFolder("home"))
+        library.scan(folder)
+        val book = library.book(gone.absolutePath)!!
+        library.markRead(book, 2)
+
+        gone.delete()
+        assertEquals(listOf("Kept Book"), library.series().map { it.name })
+        // the entry is only hidden: the file's return brings the book back, where the reader left it
+        writeEpub(gone, "Gone Book", "")
+        assertEquals(listOf("Gone Book", "Kept Book"), library.series().map { it.name })
+        assertEquals(2, library.book(gone.absolutePath)!!.lastChapter)
+    }
 }

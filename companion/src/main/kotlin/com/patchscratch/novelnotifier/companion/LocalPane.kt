@@ -53,12 +53,27 @@ fun scanLocalLibrary(state: AppState, openFirst: Boolean = false) = inBackground
         val scan = state.local.scan(File(folder))
         if (scan.failed.isNotEmpty()) state.message = "Could not open: ${scan.failed.joinToString()}"
     }
-    val books = state.local.books()
-    withContext(Dispatchers.Main) { state.localBooks = books }
+    val series = state.local.series()
+    withContext(Dispatchers.Main) { state.localSeries = series }
 }, then = {
-    // With one book picked, or none, the first book opens where it was left.
-    if (openFirst && state.localBook == null) state.localBooks.firstOrNull()?.let { openLocalBook(state, it) }
+    // With nothing picked, the first series opens where the reader left it.
+    if (openFirst && state.localSeriesPicked == null) state.localSeries.firstOrNull()?.let { openLocalSeries(state, it) }
 })
+
+/** Open a series: straight to its chapters when it is one volume, to its volumes when it is several. */
+fun openLocalSeries(state: AppState, series: LocalLibrary.Series) {
+    state.localSeriesPicked = series
+    val only = series.volumes.singleOrNull()
+    if (only != null) {
+        state.localVolumes = null
+        openLocalBook(state, only)
+    } else {
+        state.localVolumes = series.volumes
+        state.localBook = null
+        state.localChapters = emptyList()
+        state.localDoc = null
+    }
+}
 
 fun chooseLocalFolder(state: AppState) {
     val chooser = JFileChooser().apply {
@@ -112,10 +127,24 @@ private fun readingBlocks(chapter: LocalLibrary.Chapter): List<ReadingBlock> = b
     if (chapter.paragraphs.isEmpty()) chapter.images.forEach { add(ReadingBlock.Picture(it.second)) }
 }
 
+/** A cover as a small tile; a book without one shows a blank tile. The cover is decoded once and kept. */
+@Composable
+private fun CoverTile(state: AppState, book: LocalLibrary.Book, width: Int, height: Int) {
+    val cover by produceState<ImageBitmap?>(null, book.path) {
+        value = withContext(Dispatchers.IO) { state.local.cover(book) }
+    }
+    Box(Modifier.size(width.dp, height.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        cover?.let {
+            Image(bitmap = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
 /**
- * The desktop's own library (Batch 7b): the books in the chosen folder, the
- * chapters of the one picked, and the chapter in a scroll reader — the
- * phone's Local Library, to a degree, for a screen with a mouse.
+ * The desktop's own library (Batch 7b): the series the chosen folder's books
+ * name, the volumes of the one picked (straight to its chapters when it has
+ * but one), and a chapter in a scroll reader — the phone's Local Library, to
+ * a degree, for a screen with a mouse.
  */
 @Composable
 fun LocalLibraryPane(state: AppState) {
@@ -157,7 +186,7 @@ fun LocalLibraryPane(state: AppState) {
                         Text("Rescan")
                     }
                 }
-                if (state.localBooks.isEmpty()) {
+                if (state.localSeries.isEmpty()) {
                     Text(
                         if (state.config.libraryFolder.isBlank()) "Choose a folder of epubs to begin."
                         else "No epubs there that could be opened.",
@@ -166,29 +195,23 @@ fun LocalLibraryPane(state: AppState) {
                     )
                 }
                 LazyColumn {
-                    items(state.localBooks, key = { it.path }) { book ->
-                        val picked = book.path == state.localBook?.path
-                        // The cover is decoded once per book and kept; a book without one shows a blank.
-                        val cover by produceState<ImageBitmap?>(null, book.path) {
-                            value = withContext(Dispatchers.IO) { state.local.cover(book) }
-                        }
+                    items(state.localSeries, key = { it.id }) { series ->
+                        val picked = series.id == state.localSeriesPicked?.id
+                        val first = series.volumes.first()
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                                 .background(if (picked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-                                .clickable { openLocalBook(state, book) }
+                                .clickable { openLocalSeries(state, series) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Box(Modifier.size(44.dp, 60.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                                cover?.let {
-                                    Image(bitmap = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                }
-                            }
+                            CoverTile(state, first, 44, 60)
                             Spacer(Modifier.width(12.dp))
                             Column {
-                                Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(series.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                val count = if (series.volumes.size == 1) "1 volume · ${first.chapters} chapters" else "${series.volumes.size} volumes"
                                 Text(
-                                    listOfNotNull(book.author.takeIf { it.isNotBlank() }, "${book.chapters} chapters").joinToString(" · "),
+                                    listOfNotNull(series.volumes.firstOrNull { it.author.isNotBlank() }?.author, count).joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -199,32 +222,65 @@ fun LocalLibraryPane(state: AppState) {
                 }
             }
 
+            val volumes = state.localVolumes
             val book = state.localBook
-            if (book == null) {
+            if (book == null && volumes == null) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    Text("Pick a book.", style = MaterialTheme.typography.bodyLarge)
+                    Text("Pick a series.", style = MaterialTheme.typography.bodyLarge)
                 }
                 return@Row
             }
 
             VerticalDivider()
             Column(Modifier.width(240.dp).fillMaxHeight()) {
-                Text(
-                    book.title, style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                )
-                LazyColumn {
-                    itemsIndexed(state.localChapters, key = { i, entry -> "$i:${entry.second}" }) { i, (title, _) ->
+                if (book == null) {
+                    // a series of several volumes, before one is picked
+                    Text(
+                        state.localSeriesPicked?.name.orEmpty(), style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                    LazyColumn {
+                        items(volumes.orEmpty(), key = { it.path }) { volume ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { openLocalBook(state, volume) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                CoverTile(state, volume, 28, 40)
+                                Spacer(Modifier.width(10.dp))
+                                Text(volume.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        // Back to the volumes of a series that has several.
+                        if (volumes != null) {
+                            TextButton(
+                                onClick = { state.localBook = null; state.localDoc = null; state.localChapters = emptyList() },
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) { Text("‹ Volumes") }
+                        }
                         Text(
-                            title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (i == state.localIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            book.title, style = MaterialTheme.typography.titleSmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable { readLocalChapter(state, i) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.weight(1f).padding(end = 12.dp)
                         )
+                    }
+                    LazyColumn {
+                        itemsIndexed(state.localChapters, key = { i, entry -> "$i:${entry.second}" }) { i, (title, _) ->
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (i == state.localIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { readLocalChapter(state, i) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -237,16 +293,16 @@ fun LocalLibraryPane(state: AppState) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                    TextButton(onClick = { readLocalChapter(state, state.localIndex - 1) }, enabled = state.localIndex > 0) { Text("‹ Previous") }
-                    Text("${state.localIndex + 1} of $n", style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { readLocalChapter(state, state.localIndex + 1) }, enabled = state.localIndex < n - 1) { Text("Next ›") }
+                    TextButton(onClick = { readLocalChapter(state, state.localIndex - 1) }, enabled = book != null && state.localIndex > 0) { Text("‹ Previous") }
+                    Text(if (book == null) "" else "${state.localIndex + 1} of $n", style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { readLocalChapter(state, state.localIndex + 1) }, enabled = book != null && state.localIndex < n - 1) { Text("Next ›") }
                 }
                 HorizontalDivider()
                 val doc = state.localDoc
                 if (doc == null) {
                     Text(
-                        "This chapter could not be read.", style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(24.dp)
+                        if (book == null) "Pick a volume." else "This chapter could not be read.",
+                        style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp)
                     )
                 } else {
                     // Each chapter starts at its top.
