@@ -107,10 +107,16 @@ class MainActivity : FragmentActivity() {
                     // the same files, store and engine they reached themselves
                     // before they moved into the shared module.
                     val prefs = getSharedPreferences("novel_prefs", MODE_PRIVATE)
+                    // … and the NU screens' state: each app provides its holders
+                    // once, at its root (the phone's are ViewModels, in the
+                    // activity's store as before).
                     CompositionLocalProvider(
                         LocalFiles provides filesDir,
                         LocalPrefs provides prefs.store,
-                        LocalInfoTranslation provides AndroidInfoTranslation(this)
+                        LocalInfoTranslation provides AndroidInfoTranslation(this),
+                        LocalListState provides viewModel<ListViewModel>(),
+                        LocalNovelDetailState provides viewModel<NovelDetailViewModel>(),
+                        LocalSearchState provides viewModel<SearchViewModel>()
                     ) {
                         NovelApp(
                             onThemeChange = { themeMode = it },

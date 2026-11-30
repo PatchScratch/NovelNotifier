@@ -142,8 +142,8 @@ fun NovelDetailScreen(
         if (vm.pendingEvents.isEmpty()) return@LaunchedEffect
         vm.pendingEvents.forEach { ev ->
             when (ev) {
-                is NovelDetailViewModel.Event.CoverFound -> onCoverFound(ev.url)
-                is NovelDetailViewModel.Event.SetLastRead -> onSetLastRead(ev.chapter, ev.url, true)
+                is NovelDetailState.Event.CoverFound -> onCoverFound(ev.url)
+                is NovelDetailState.Event.SetLastRead -> onSetLastRead(ev.chapter, ev.url, true)
             }
         }
         vm.pendingEvents = emptyList()

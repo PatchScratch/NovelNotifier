@@ -11,7 +11,6 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,15 +23,6 @@ import java.util.concurrent.TimeUnit
  * Android may batch the interval. 6 hours is a request, not a guarantee.
  * Needs implementation("androidx.work:work-runtime-ktx:2.9.1") in app/build.gradle.kts.
  */
-
-/** Download the personal RSS XML off the main thread. */
-suspend fun fetchRssXml(rssUrl: String): String = withContext(Dispatchers.IO) {
-    val connection = URL(rssUrl).openConnection()
-    connection.connectTimeout = 15_000
-    connection.readTimeout = 20_000
-    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) NovelNotifier/1.0")
-    connection.getInputStream().bufferedReader().use { it.readText() }
-}
 
 /**
  * Fetch RSS, find higher c-numbers, write those into the list cache,
