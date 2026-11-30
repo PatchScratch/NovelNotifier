@@ -1,10 +1,9 @@
 package com.patchscratch.novelnotifier
 
-import android.webkit.CookieManager
-import androidx.core.content.edit
 
 /**
- * Tiny key/value store helpers. SharedPreferences file name is "novel_prefs".
+ * Tiny key/value store helpers over [KeyValueStore]: the phone's
+ * "novel_prefs" SharedPreferences, the desktop's JSON file — the same keys.
  *
  * Keys you will see:
  *   cover_cache        — title|||https://…cover.jpg
@@ -16,10 +15,12 @@ import androidx.core.content.edit
  *   rss_url, check_hours, nu_cookies, read_titles
  *
  * Larger data (full lists, series pages) lives in Cache.kt as JSON files.
+ *
+ * Keys are read and written exactly as SharedPreferences kept them.
  */
 
 /** Load title → cover URL map. */
-fun loadCoverCache(prefs: android.content.SharedPreferences): Map<String, String> {
+fun loadCoverCache(prefs: KeyValueStore): Map<String, String> {
     val stored = prefs.getStringSet("cover_cache", emptySet()) ?: emptySet()
     return stored.mapNotNull { row ->
         val parts = row.split("|||", limit = 2)
@@ -28,43 +29,43 @@ fun loadCoverCache(prefs: android.content.SharedPreferences): Map<String, String
 }
 
 /** Persist title → cover URL map as a StringSet of "title|||url" rows. */
-fun saveCoverCache(prefs: android.content.SharedPreferences, cache: Map<String, String>) {
+fun saveCoverCache(prefs: KeyValueStore, cache: Map<String, String>) {
     prefs.edit {
         putStringSet("cover_cache", cache.map { "${it.key}|||${it.value}" }.toSet())
     }
 }
 
 /** SharedPreferences StringSet helper. Missing key → empty set, never null. */
-fun loadIdSet(prefs: android.content.SharedPreferences, key: String): Set<String> {
+fun loadIdSet(prefs: KeyValueStore, key: String): Set<String> {
     return prefs.getStringSet(key, emptySet()) ?: emptySet()
 }
 
 /** True if we have never synced, or the last list pull is older than [checkHours]. */
-fun listSyncIsStale(prefs: android.content.SharedPreferences, checkHours: Int): Boolean {
+fun listSyncIsStale(prefs: KeyValueStore, checkHours: Int): Boolean {
     val last = prefs.getLong("last_list_sync", 0L)
     if (last == 0L) return true
     val maxAgeMs = checkHours.coerceAtLeast(1).toLong() * 60L * 60L * 1000L
     return System.currentTimeMillis() - last > maxAgeMs
 }
 
-fun markListSynced(prefs: android.content.SharedPreferences) {
+fun markListSynced(prefs: KeyValueStore) {
     prefs.edit { putLong("last_list_sync", System.currentTimeMillis()) }
 }
 
-fun markSiteCheckNeeded(prefs: android.content.SharedPreferences) {
+fun markSiteCheckNeeded(prefs: KeyValueStore) {
     prefs.edit { putBoolean("cf_needed", true) }
 }
 
-fun clearSiteCheckNeeded(prefs: android.content.SharedPreferences) {
+fun clearSiteCheckNeeded(prefs: KeyValueStore) {
     prefs.edit { putBoolean("cf_needed", false) }
 }
 
-fun siteCheckNeeded(prefs: android.content.SharedPreferences): Boolean {
+fun siteCheckNeeded(prefs: KeyValueStore): Boolean {
     return prefs.getBoolean("cf_needed", false)
 }
 
 /** Human line for the list header, e.g. "synced 3m ago". */
-fun lastListSyncLabel(prefs: android.content.SharedPreferences): String {
+fun lastListSyncLabel(prefs: KeyValueStore): String {
     val last = prefs.getLong("last_list_sync", 0L)
     if (last == 0L) return "never synced"
     val hours = (System.currentTimeMillis() - last) / (60L * 60L * 1000L)
@@ -73,14 +74,14 @@ fun lastListSyncLabel(prefs: android.content.SharedPreferences): String {
 }
 
 /** title → (chapter, chapterUrl). */
-fun loadLastRead(prefs: android.content.SharedPreferences): Map<String, Pair<String, String>> {
+fun loadLastRead(prefs: KeyValueStore): Map<String, Pair<String, String>> {
     return loadIdSet(prefs, "last_read").mapNotNull { row ->
         val parts = row.split("|||", limit = 3)
         if (parts.size == 3) parts[0] to (parts[1] to parts[2]) else null
     }.toMap()
 }
 
-fun saveLastRead(prefs: android.content.SharedPreferences, lastRead: Map<String, Pair<String, String>>) {
+fun saveLastRead(prefs: KeyValueStore, lastRead: Map<String, Pair<String, String>>) {
     prefs.edit {
         putStringSet(
             "last_read",
@@ -116,7 +117,7 @@ fun mergeLastReads(
  * Returns titles advanced.
  */
 fun applyReadFeed(
-    prefs: android.content.SharedPreferences,
+    prefs: KeyValueStore,
     readItems: List<Pair<Novel, Long>>
 ): Int {
     if (readItems.isEmpty()) return 0
@@ -159,7 +160,7 @@ fun readFeedItemApplies(floorNum: Int, floorTime: Long, itemNum: Int, itemTime: 
  * whenever the user back-tracks or clears the tick in the RELEASES tab, so
  * the read-activity feed cannot silently undo the correction.
  */
-fun recordReadFloor(prefs: android.content.SharedPreferences, title: String, chapterNum: Int) {
+fun recordReadFloor(prefs: KeyValueStore, title: String, chapterNum: Int) {
     val floors = loadReadFloors(prefs).toMutableMap()
     floors[title] = chapterNum to System.currentTimeMillis()
     prefs.edit {
@@ -167,7 +168,7 @@ fun recordReadFloor(prefs: android.content.SharedPreferences, title: String, cha
     }
 }
 
-fun loadReadFloors(prefs: android.content.SharedPreferences): Map<String, Pair<Int, Long>> {
+fun loadReadFloors(prefs: KeyValueStore): Map<String, Pair<Int, Long>> {
     return loadIdSet(prefs, "read_floor").mapNotNull { row ->
         val parts = row.split("|||")
         val num = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
@@ -183,20 +184,20 @@ const val SORT_UNREAD_COUNT = "unread_count"
 const val SORT_UNREAD_AGE = "unread_age"
 const val SORT_UPDATE_TIME = "update_time"
 
-fun loadLayoutMode(prefs: android.content.SharedPreferences): String {
+fun loadLayoutMode(prefs: KeyValueStore): String {
     return prefs.getString("layout_mode", LAYOUT_GRID) ?: LAYOUT_GRID
 }
 
-fun saveLayoutMode(prefs: android.content.SharedPreferences, mode: String) {
+fun saveLayoutMode(prefs: KeyValueStore, mode: String) {
     prefs.edit { putString("layout_mode", mode) }
 }
 
 /** Stack chapter alerts under one banner (default) or post them individually. */
-fun loadStackAlerts(prefs: android.content.SharedPreferences): Boolean {
+fun loadStackAlerts(prefs: KeyValueStore): Boolean {
     return prefs.getBoolean("stack_notifications", true)
 }
 
-fun saveStackAlerts(prefs: android.content.SharedPreferences, stack: Boolean) {
+fun saveStackAlerts(prefs: KeyValueStore, stack: Boolean) {
     prefs.edit { putBoolean("stack_notifications", stack) }
 }
 
@@ -210,11 +211,11 @@ const val THEME_BLACK = "black"
 const val THEME_DYNAMIC = "dynamic"
 const val THEME_CUSTOM = "custom"
 
-fun loadThemeMode(prefs: android.content.SharedPreferences): String {
+fun loadThemeMode(prefs: KeyValueStore): String {
     return prefs.getString("theme_mode", THEME_SYSTEM) ?: THEME_SYSTEM
 }
 
-fun saveThemeMode(prefs: android.content.SharedPreferences, mode: String) {
+fun saveThemeMode(prefs: KeyValueStore, mode: String) {
     prefs.edit { putString("theme_mode", mode) }
 }
 
@@ -224,44 +225,44 @@ const val READER_VIEW_TEXT = "text"
 const val READER_VIEW_WEB = "web"
 const val READER_VIEW_PAGED = "paged"
 
-fun loadReaderView(prefs: android.content.SharedPreferences): String {
+fun loadReaderView(prefs: KeyValueStore): String {
     return prefs.getString("reader_view", READER_VIEW_TEXT) ?: READER_VIEW_TEXT
 }
 
-fun saveReaderView(prefs: android.content.SharedPreferences, view: String) {
+fun saveReaderView(prefs: KeyValueStore, view: String) {
     prefs.edit { putString("reader_view", view) }
 }
 
-fun loadReaderTheme(prefs: android.content.SharedPreferences): String {
+fun loadReaderTheme(prefs: KeyValueStore): String {
     return prefs.getString("reader_theme", "sepia") ?: "sepia"
 }
 
-fun saveReaderTheme(prefs: android.content.SharedPreferences, theme: String) {
+fun saveReaderTheme(prefs: KeyValueStore, theme: String) {
     prefs.edit { putString("reader_theme", theme) }
 }
 
-fun loadReaderSerif(prefs: android.content.SharedPreferences): Boolean {
+fun loadReaderSerif(prefs: KeyValueStore): Boolean {
     return prefs.getBoolean("reader_serif", true)
 }
 
-fun saveReaderSerif(prefs: android.content.SharedPreferences, serif: Boolean) {
+fun saveReaderSerif(prefs: KeyValueStore, serif: Boolean) {
     prefs.edit { putBoolean("reader_serif", serif) }
 }
 
 /** Body font size in sp, clamped to a sane reading range. */
-fun loadReaderFontSize(prefs: android.content.SharedPreferences): Int {
+fun loadReaderFontSize(prefs: KeyValueStore): Int {
     return prefs.getInt("reader_font_size", 17).coerceIn(12, 28)
 }
 
-fun saveReaderFontSize(prefs: android.content.SharedPreferences, size: Int) {
+fun saveReaderFontSize(prefs: KeyValueStore, size: Int) {
     prefs.edit { putInt("reader_font_size", size.coerceIn(12, 28)) }
 }
 
-fun loadSortMode(prefs: android.content.SharedPreferences): String {
+fun loadSortMode(prefs: KeyValueStore): String {
     return prefs.getString("sort_mode", SORT_UNREAD_AGE) ?: SORT_UNREAD_AGE
 }
 
-fun saveSortMode(prefs: android.content.SharedPreferences, mode: String) {
+fun saveSortMode(prefs: KeyValueStore, mode: String) {
     prefs.edit { putString("sort_mode", mode) }
 }
 
@@ -272,32 +273,15 @@ fun sortModeLabel(mode: String): String = when (mode) {
     else -> "Unread (Update Age)"
 }
 
-/**
- * Push the saved NU cookie header back into CookieManager.
- * Hidden WebViews read CookieManager, not SharedPreferences. After a process
- * kill or "clear cookies", login would look saved in Settings but scrapes
- * would run logged-out. Call once on app start.
- */
-fun applySavedCookies(prefs: android.content.SharedPreferences) {
-    val header = prefs.getString("nu_cookies", "").orEmpty()
-    if (header.isBlank()) return
-    val manager = CookieManager.getInstance()
-    manager.setAcceptCookie(true)
-    header.split(";").map { it.trim() }.filter { it.contains("=") }.forEach { cookie ->
-        manager.setCookie("https://www.novelupdates.com", cookie)
-    }
-    manager.flush()
-}
-
 // --- per-series translation-group filter (3.3, user request 2026-10-12) ---
 // Excluded groups hide their rows in RELEASES and are skipped by bulk
 // download / reading order. Keyed per series; blank-group rows never hide.
 
 fun groupFilterKey(seriesUrl: String) = "group_off_" + seriesUrl.hashCode().toUInt().toString()
 
-fun loadGroupOff(prefs: android.content.SharedPreferences, seriesUrl: String): Set<String> =
+fun loadGroupOff(prefs: KeyValueStore, seriesUrl: String): Set<String> =
     prefs.getStringSet(groupFilterKey(seriesUrl), emptySet()) ?: emptySet()
 
-fun saveGroupOff(prefs: android.content.SharedPreferences, seriesUrl: String, off: Set<String>) {
+fun saveGroupOff(prefs: KeyValueStore, seriesUrl: String, off: Set<String>) {
     prefs.edit { putStringSet(groupFilterKey(seriesUrl), off) }
 }

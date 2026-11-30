@@ -1,6 +1,6 @@
 package com.patchscratch.novelnotifier
 
-import android.content.Context
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,6 +14,9 @@ import org.json.JSONObject
  *   Incoming chapter number must be HIGHER than cache before we treat it as new.
  *   Never save an empty scrape over a cache that already has real c-numbers.
  *   Update-off lists are skipped by missingCoverQueue.
+ *
+ * Both apps: [files] is the files root — the phone's filesDir, the
+ * companion's home directory — so the same names sit in both.
  */
 
 /** Whole-library snapshot written after a successful list scrape. */
@@ -24,11 +27,11 @@ data class ListSnapshot(
     val novelsByList: Map<String, List<Novel>> = emptyMap()
 )
 
-private fun listFile(context: Context) = context.filesDir.resolve("list_cache.json")
-private fun seriesDir(context: Context) = context.filesDir.resolve("series_cache").apply { mkdirs() }
+private fun listFile(files: File) = files.resolve("list_cache.json")
+private fun seriesDir(files: File) = files.resolve("series_cache").apply { mkdirs() }
 
-private fun seriesFile(context: Context, seriesUrl: String) =
-    seriesDir(context).resolve(seriesUrl.hashCode().toUInt().toString() + ".json")
+private fun seriesFile(files: File, seriesUrl: String) =
+    seriesDir(files).resolve(seriesUrl.hashCode().toUInt().toString() + ".json")
 
 /**
  * NU allows a series on only one reading list. When we learn it is on [listId],
@@ -53,14 +56,14 @@ fun putExclusiveList(
 }
 
 fun moveTitleToList(
-    context: Context,
+    files: File,
     title: String,
     seriesUrl: String,
     listId: String,
     listName: String
 ) {
     if (listId.isBlank() || title.isBlank()) return
-    val snap = loadListSnapshot(context)
+    val snap = loadListSnapshot(files)
     val row = snap.novelsByList.values.flatten().firstOrNull { novel ->
         novel.title.equals(title, ignoreCase = true) ||
             (seriesUrl.isNotBlank() && novel.seriesUrl == seriesUrl)
@@ -70,7 +73,7 @@ fun moveTitleToList(
             (seriesUrl.isNotBlank() && it.seriesUrl == seriesUrl)
     })
     val lists = if (snap.lists.any { it.id == listId }) snap.lists else snap.lists + ReadingList(listId, listName)
-    saveListSnapshot(context, snap.copy(lists = lists, novelsByList = next))
+    saveListSnapshot(files, snap.copy(lists = lists, novelsByList = next))
 }
 
 /** Which reading list contains this title. One list only on the site. */
@@ -88,9 +91,9 @@ fun listNameForTitle(snapshot: ListSnapshot, title: String, seriesUrl: String = 
 }
 
 /** Read list_cache.json. Missing or corrupt file → empty snapshot, never a crash. */
-fun loadListSnapshot(context: Context): ListSnapshot {
+fun loadListSnapshot(files: File): ListSnapshot {
     return try {
-        val raw = listFile(context).takeIf { it.exists() }?.readText().orEmpty()
+        val raw = listFile(files).takeIf { it.exists() }?.readText().orEmpty()
         if (raw.isBlank()) return ListSnapshot()
         val json = JSONObject(raw)
         val lists = mutableListOf<ReadingList>()
@@ -133,7 +136,7 @@ fun loadListSnapshot(context: Context): ListSnapshot {
 }
 
 /** Overwrite list_cache.json with the current lists + every series row we know. */
-fun saveListSnapshot(context: Context, snapshot: ListSnapshot) {
+fun saveListSnapshot(files: File, snapshot: ListSnapshot) {
     try {
         val listsJson = JSONArray()
         snapshot.lists.forEach { list ->
@@ -159,16 +162,16 @@ fun saveListSnapshot(context: Context, snapshot: ListSnapshot) {
             .put("selectedId", snapshot.selectedId)
             .put("selectedName", snapshot.selectedName)
             .put("novels", novelsJson)
-        listFile(context).writeText(json.toString())
+        listFile(files).writeText(json.toString())
     } catch (_: Exception) {
     }
 }
 
 /** Pair is (page, last table page we successfully loaded). Null = no file. */
-fun loadSeriesCache(context: Context, seriesUrl: String): Pair<SeriesPage, Int>? {
+fun loadSeriesCache(files: File, seriesUrl: String): Pair<SeriesPage, Int>? {
     if (seriesUrl.isBlank()) return null
     return try {
-        val raw = seriesFile(context, seriesUrl).takeIf { it.exists() }?.readText().orEmpty()
+        val raw = seriesFile(files, seriesUrl).takeIf { it.exists() }?.readText().orEmpty()
         if (raw.isBlank()) return null
         val json = JSONObject(raw)
         val page = parseSeriesPage(json.optJSONObject("page")?.toString().orEmpty())
@@ -186,12 +189,12 @@ fun loadSeriesCache(context: Context, seriesUrl: String): Pair<SeriesPage, Int>?
  * every chapter at scribblehub.com). No cache → unknown → keep (an
  * unvisited SH series drops after its first detail-screen visit).
  */
-fun seriesIsScribbleHosted(context: Context, seriesUrl: String): Boolean {
-    val cached = loadSeriesCache(context, seriesUrl) ?: return false
+fun seriesIsScribbleHosted(files: File, seriesUrl: String): Boolean {
+    val cached = loadSeriesCache(files, seriesUrl) ?: return false
     return cached.first.releases.any { it.url.contains("scribblehub.com", ignoreCase = true) }
 }
 
-fun saveSeriesCache(context: Context, seriesUrl: String, page: SeriesPage, loadedPage: Int) {
+fun saveSeriesCache(files: File, seriesUrl: String, page: SeriesPage, loadedPage: Int) {
     if (seriesUrl.isBlank()) return
     if (page.releases.isEmpty() && page.description.isBlank()) return
     try {
@@ -235,15 +238,15 @@ fun saveSeriesCache(context: Context, seriesUrl: String, page: SeriesPage, loade
             .put("page", pageJson)
             .put("loadedPage", loadedPage)
             .put("savedChapter", page.releases.firstOrNull()?.chapter.orEmpty())
-        seriesFile(context, seriesUrl).writeText(json.toString())
+        seriesFile(files, seriesUrl).writeText(json.toString())
     } catch (_: Exception) {
     }
 }
 
-fun cachedChapter(context: Context, seriesUrl: String): String {
+fun cachedChapter(files: File, seriesUrl: String): String {
     if (seriesUrl.isBlank()) return ""
     return try {
-        val raw = seriesFile(context, seriesUrl).takeIf { it.exists() }?.readText().orEmpty()
+        val raw = seriesFile(files, seriesUrl).takeIf { it.exists() }?.readText().orEmpty()
         if (raw.isBlank()) "" else JSONObject(raw).optString("savedChapter")
     } catch (_: Exception) {
         ""
@@ -251,12 +254,12 @@ fun cachedChapter(context: Context, seriesUrl: String): String {
 }
 
 /** True only when the list's latest c-number is higher than the cached series page. */
-fun seriesNeedsRefresh(context: Context, novel: Novel): Boolean {
+fun seriesNeedsRefresh(files: File, novel: Novel): Boolean {
     if (novel.seriesUrl.isBlank()) return true
-    val cached = loadSeriesCache(context, novel.seriesUrl) ?: return true
+    val cached = loadSeriesCache(files, novel.seriesUrl) ?: return true
     if (cached.first.releases.isEmpty()) return true
     val incoming = chapterNum(novel.latestChapter)
-    val saved = chapterNum(cachedChapter(context, novel.seriesUrl))
+    val saved = chapterNum(cachedChapter(files, novel.seriesUrl))
     if (incoming < 0 || saved < 0) return false
     return incoming > saved
 }
@@ -306,23 +309,23 @@ fun mergeReleases(old: List<Release>, incoming: List<Release>): List<Release> {
     return merged.sortedByDescending { nuDateKey(it.date) }
 }
 
-fun applyListChapter(context: Context, title: String, chapter: String) {
-    val snap = loadListSnapshot(context)
+fun applyListChapter(files: File, title: String, chapter: String) {
+    val snap = loadListSnapshot(files)
     if (snap.novelsByList.isEmpty()) return
     val next = snap.novelsByList.mapValues { (_, rows) ->
         rows.map { row ->
             if (row.title == title && chapter.isNotBlank()) row.copy(latestChapter = chapter) else row
         }
     }
-    saveListSnapshot(context, snap.copy(novelsByList = next))
+    saveListSnapshot(files, snap.copy(novelsByList = next))
 }
 
 /**
  * RSS items whose c-number is higher than both the list row and the series cache.
  * Used to queue SeriesChapterFetcher — not for notifications (see ChapterAlerts).
  */
-fun rssUpdatesToFetch(context: Context, rssNovels: List<Novel>): List<Novel> {
-    val known = loadListSnapshot(context).novelsByList.values.flatten()
+fun rssUpdatesToFetch(files: File, rssNovels: List<Novel>): List<Novel> {
+    val known = loadListSnapshot(files).novelsByList.values.flatten()
         .distinctBy { it.title }
         .associateBy { it.title.lowercase() }
     return rssNovels.mapNotNull { rss ->
@@ -330,7 +333,7 @@ fun rssUpdatesToFetch(context: Context, rssNovels: List<Novel>): List<Novel> {
         if (match.seriesUrl.isBlank()) return@mapNotNull null
         val incoming = chapterNum(rss.latestChapter)
         if (incoming < 0) return@mapNotNull null
-        val savedPage = chapterNum(cachedChapter(context, match.seriesUrl))
+        val savedPage = chapterNum(cachedChapter(files, match.seriesUrl))
         val savedList = chapterNum(match.latestChapter)
         val saved = maxOf(savedPage, savedList)
         if (saved > 0 && incoming <= saved) return@mapNotNull null
@@ -342,8 +345,8 @@ fun rssUpdatesToFetch(context: Context, rssNovels: List<Novel>): List<Novel> {
  * Lists we have never scraped (no series URLs on disk).
  * Prefetch must load these before it can find covers outside the open list.
  */
-fun listsToHydrate(context: Context, updateOff: Set<String>): List<ReadingList> {
-    val snap = loadListSnapshot(context)
+fun listsToHydrate(files: File, updateOff: Set<String>): List<ReadingList> {
+    val snap = loadListSnapshot(files)
     return snap.lists.filter { list ->
         list.id.isNotBlank() &&
             list.id !in updateOff &&
@@ -353,11 +356,11 @@ fun listsToHydrate(context: Context, updateOff: Set<String>): List<ReadingList> 
 
 /** Series that still need a cover and belong to lists that are allowed to update. */
 fun missingCoverQueue(
-    context: Context,
+    files: File,
     coverCache: Map<String, String>,
     updateOff: Set<String>
 ): List<Novel> {
-    val snap = loadListSnapshot(context)
+    val snap = loadListSnapshot(files)
     return snap.novelsByList
         .filterKeys { id -> id.isBlank() || id !in updateOff }
         .values
