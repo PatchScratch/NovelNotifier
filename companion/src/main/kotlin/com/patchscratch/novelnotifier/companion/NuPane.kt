@@ -121,7 +121,7 @@ fun NuPane(state: AppState) {
                 onSaveListOptions = { notifyOff, updateOff -> nu.saveListOptions(notifyOff, updateOff) },
                 onLastReads = { nu.mergeIncomingLastReads(it) },
                 nsfwUnlocked = false,
-                onToggleNsfw = { notice("The hidden (18+) unlock is on the phone for now.") },
+                showNsfwRow = false,
                 hiddenLists = hiddenLists,
                 onHiddenLists = { next ->
                     hiddenLists = next

@@ -106,6 +106,8 @@ fun NovelListScreen(
     onLastReads: (Map<String, Pair<String, String>>) -> Unit = {},
     nsfwUnlocked: Boolean = false,
     onToggleNsfw: () -> Unit = {},
+    // False where the unlock does not exist (the desktop, until its gate is built): no row to press.
+    showNsfwRow: Boolean = true,
     hiddenLists: Set<String> = emptySet(),
     onHiddenLists: (Set<String>) -> Unit = {},
     pauseLocalCovers: Boolean = false,
@@ -280,7 +282,7 @@ fun NovelListScreen(
                     }
                 }
                 HorizontalDivider()
-                NsfwToggleRow(unlocked = nsfwUnlocked, onToggle = onToggleNsfw)
+                if (showNsfwRow) NsfwToggleRow(unlocked = nsfwUnlocked, onToggle = onToggleNsfw)
                 NavigationDrawerItem(
                     label = { Text("Settings") },
                     selected = false,
