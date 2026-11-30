@@ -11,9 +11,17 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // Android compile proves the reverse for JDK-only APIs.
 //
 // Source sets:
-//   commonMain              platform-free Kotlin
-//   jvmShared               JDK-using code shared by the Android and desktop targets
+//   commonMain              platform-free Kotlin (no Compose)
+//   jvmShared               JDK-using code shared by the Android and desktop
+//                           targets, and the Compose screens both apps render
 //   androidMain / jvmMain   platform-specific pieces (same names via expect/actual)
+//
+// Compose (Batch 7f, 2026-11-30): the screens compile for both targets, each
+// against the artifacts its app already runs — :app's BOM on Android, the
+// companion's own JetBrains artifacts on the JVM — so no platform ever
+// carries two providers of one androidx.compose package. A source set sees
+// its own and its ancestors' declared dependencies plus, per compilation,
+// the target's: that is how jvmShared code already used org.json.
 //
 // Under AGP 9 a KMP library must use com.android.kotlin.multiplatform.library;
 // the old com.android.library + androidTarget {} combination was removed.
@@ -24,6 +32,10 @@ plugins {
     // module's JVM side from mavenLocal, as it takes readium-jvm:
     // `./gradlew :shared:publishToMavenLocal` is part of the gate.
     `maven-publish`
+    // Compose for the screens both apps render (Batch 7f): the compiler
+    // plugin at the Kotlin version, as :app has it. The libraries are
+    // declared per target below.
+    alias(libs.plugins.kotlin.compose)
 }
 
 kotlin {
@@ -68,10 +80,30 @@ kotlin {
             // Readium's shared types for EpubServing: the JVM port on the
             // desktop, where Android takes the official artifact below.
             implementation("org.readium.kotlin-toolkit:readium-shared:3.4.0-jvm1")
+            // Compose on the desktop: the very artifacts the companion
+            // already resolves (its org.jetbrains.compose 1.9.3 build), so the
+            // JVM never carries two providers of one androidx.compose package.
+            api("org.jetbrains.compose.runtime:runtime:1.9.3")
+            api("org.jetbrains.compose.ui:ui:1.9.3")
+            api("org.jetbrains.compose.ui:ui-graphics:1.9.3")
+            api("org.jetbrains.compose.foundation:foundation:1.9.3")
+            api("org.jetbrains.compose.material3:material3:1.9.0")
+            api("org.jetbrains.compose.material:material-icons-core:1.7.3")
+            api("org.jetbrains.compose.material:material-icons-extended:1.7.3")
         }
         getByName("androidMain").dependencies {
             // The same Readium types, from the artifact :app already resolves.
             implementation("org.readium.kotlin-toolkit:readium-shared:3.4.0")
+            // Compose on Android: :app's own BOM and artifacts, nothing newer.
+            // `api` — the screens' types reach the apps that call them. (A
+            // source set's dependency handler has no `platform`: the project's.)
+            api(project.dependencies.platform(libs.androidx.compose.bom))
+            api(libs.androidx.compose.ui)
+            api(libs.androidx.compose.ui.graphics)
+            api("androidx.compose.foundation:foundation")
+            api(libs.androidx.compose.material3)
+            api("androidx.compose.material:material-icons-core")
+            api("androidx.compose.material:material-icons-extended")
         }
         // Tests run on the desktop target only (Android host tests stay off —
         // the plugin default): it is the stricter environment, with real
