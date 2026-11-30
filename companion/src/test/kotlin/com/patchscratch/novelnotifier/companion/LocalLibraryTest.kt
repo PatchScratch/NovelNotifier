@@ -1,5 +1,6 @@
 package com.patchscratch.novelnotifier.companion
 
+import com.patchscratch.novelnotifier.Categories
 import com.patchscratch.novelnotifier.EpubServing
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -243,5 +244,46 @@ class LocalLibraryTest {
         writeEpub(gone, "Gone Book", "")
         assertEquals(listOf("Gone Book", "Kept Book"), library.series().map { it.name })
         assertEquals(2, library.book(gone.absolutePath)!!.lastChapter)
+    }
+
+    @Test
+    fun shelvesLiveInTheIndexAndFollowThePhoneSRules() = runBlocking {
+        val folder = temporaryFolder.newFolder("books")
+        writeEpub(File(folder, "a.epub"), "Slayers - Volume 1", "")
+        writeEpub(File(folder, "b.epub"), "Slayers - Volume 2", "")
+        writeEpub(File(folder, "c.epub"), "86", "")
+        val library = LocalLibrary(temporaryFolder.newFolder("home"))
+        library.scan(folder)
+        val series = library.series()
+        val slayers = series.first { it.name == "Slayers" }
+
+        // nothing until the reader makes a shelf
+        assertEquals(com.patchscratch.novelnotifier.CategoryState(), library.shelves())
+        var shelves = Categories.add(library.shelves(), "Reading")
+        shelves = Categories.add(shelves, "Done")
+        shelves = Categories.move(shelves, slayers.id, shelves.cats[0].id)
+        library.setShelves(shelves)
+
+        // a new session over the same home reads them back, with what sits where
+        val again = LocalLibrary(temporaryFolder.root.resolve("home"))
+        assertEquals(listOf("Reading", "Done"), again.shelves().cats.map { it.name })
+        assertEquals(shelves.cats[0].id, again.shelves().assign[slayers.id])
+        assertTrue(File(temporaryFolder.root, "home/library.json").readText().contains("\"shelves\""))
+
+        // what the rail counts, and what it lists under each filter
+        val kept = again.shelves()
+        assertEquals(1, seriesOn(shelves.cats[0].id, series, kept))
+        assertEquals(0, seriesOn(shelves.cats[1].id, series, kept))
+        assertEquals(1, unshelved(series, kept))
+        assertEquals(listOf("86"), seriesUnder(Filter.Unshelved, series, kept).map { it.name })
+        assertEquals("Slayers", seriesUnder(Filter.Shelf(shelves.cats[0].id), series, kept).single().name)
+        assertEquals(2, seriesUnder(Filter.All, series, kept).size)
+
+        // deleting a shelf puts its series back among the unshelved, and nothing else moves
+        again.setShelves(Categories.delete(kept, shelves.cats[0].id))
+        val after = again.shelves()
+        assertEquals(listOf("Done"), after.cats.map { it.name })
+        assertEquals(2, unshelved(series, after))
+        assertEquals(setOf("86", "Slayers"), seriesUnder(Filter.Unshelved, series, after).map { it.name }.toSet())
     }
 }

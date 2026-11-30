@@ -34,6 +34,13 @@ no phone involved: **This computer's library** on the connect screen, or
   written to.
 - The list shows **series**, grouped by the app's own title rule and
   ordered by volume; a series of several volumes lists its volumes first.
+- **Shelves**, as on the phone: the rail lists All series, Unshelved and
+  every shelf with its count (click to filter), and a shelf is made,
+  renamed and deleted there. A series is shelved from its own page (the ⚑
+  button) or several at once through the checkboxes. Deleting a shelf only
+  unshelves its series. The rules are the phone's own — `Categories` in the
+  shared module — and the index keeps the shelves beside the books.
+- The search box filters by series, volume and author names.
 - A chapter opens in a scroll reader with **Previous / Next**, and where
   you left each volume is remembered.
 - The index is `~/.novelnotifier-desktop/library.json`; the folder is kept
@@ -115,7 +122,7 @@ ported Readium parser from `~/.m2`, as `shared-jvm` and `readium-*:3.4.0-jvm1`:
 - `ApiClient.kt` — the whole wire protocol in one file.
 - `MergeSuggestions.kt` — pure title-similarity logic (unit-tested).
 - `LocalLibrary.kt` — this computer's library: the index, scanning, reading
-  through the shared serving (tested on built EPUBs).
+  through the shared serving, its shelves (tested on built EPUBs).
 - `LocalPane.kt` — its screen and the scroll reader.
 - `Main.kt` — Compose Desktop UI.
 - `UiScale.kt` — how large the UI is drawn (unit-tested).

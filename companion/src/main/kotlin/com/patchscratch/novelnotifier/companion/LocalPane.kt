@@ -8,6 +8,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,7 +23,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.patchscratch.novelnotifier.Categories
+import com.patchscratch.novelnotifier.CategoryState
 import com.patchscratch.novelnotifier.EpubServing
+import com.patchscratch.novelnotifier.LocalCategory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,11 +62,46 @@ fun scanLocalLibrary(state: AppState, openFirst: Boolean = false) = inBackground
         if (scan.failed.isNotEmpty()) state.message = "Could not open: ${scan.failed.joinToString()}"
     }
     val series = state.local.series()
-    withContext(Dispatchers.Main) { state.localSeries = series }
+    val shelves = state.local.shelves()
+    withContext(Dispatchers.Main) {
+        state.localSeries = series
+        state.localShelves = shelves
+        // Nothing selected or shown that the library no longer has.
+        val ids = series.map { it.id }.toSet()
+        state.localSelection = state.localSelection.intersect(ids)
+        val shelfIds = shelves.cats.map { it.id }.toSet()
+        val filter = state.localFilter
+        if (filter is Filter.Shelf && filter.id !in shelfIds) state.localFilter = Filter.All
+    }
 }, then = {
     // With nothing picked, the first series opens where the reader left it.
     if (openFirst && state.localSeriesPicked == null) state.localSeries.firstOrNull()?.let { openLocalSeries(state, it) }
 })
+
+/**
+ * Change the library's shelves by [change] — one of the shared rules, which
+ * takes the shelves as they are and returns them as they should be — off the
+ * UI thread, then show them. A deleted shelf takes the rail off it.
+ */
+fun editLocalShelves(state: AppState, change: (CategoryState) -> CategoryState) {
+    var kept: CategoryState? = null
+    inBackground(state, work = { kept = state.local.setShelves(change(state.local.shelves())) }, then = {
+        kept?.let { shelves ->
+            state.localShelves = shelves
+            val filter = state.localFilter
+            if (filter is Filter.Shelf && shelves.cats.none { it.id == filter.id }) state.localFilter = Filter.All
+        }
+    })
+}
+
+/** The series the rail lists under its filter and its query (pure in-memory, as the phone's list is). */
+fun visibleLocalSeries(state: AppState): List<LocalLibrary.Series> {
+    val q = state.localQuery.trim().lowercase()
+    return seriesUnder(state.localFilter, state.localSeries, state.localShelves).filter { s ->
+        q.isEmpty() || s.name.lowercase().contains(q) ||
+            s.volumes.any { it.title.lowercase().contains(q) || it.author.lowercase().contains(q) }
+    }
+}
 
 /** Open a series: straight to its chapters when it is one volume, to its volumes when it is several. */
 fun openLocalSeries(state: AppState, series: LocalLibrary.Series) {
@@ -66,6 +109,9 @@ fun openLocalSeries(state: AppState, series: LocalLibrary.Series) {
     val only = series.volumes.singleOrNull()
     if (only != null) {
         state.localVolumes = null
+        state.localBook = null
+        state.localChapters = emptyList()
+        state.localDoc = null
         openLocalBook(state, only)
     } else {
         state.localVolumes = series.volumes
@@ -145,11 +191,158 @@ private fun CoverTile(state: AppState, book: LocalLibrary.Book, width: Int, heig
     }
 }
 
+/** The name of the shelf a series sits on, or null when it sits on none. */
+private fun CategoryState.shelfNameOf(seriesId: String): String? =
+    assign[seriesId]?.let { id -> cats.firstOrNull { it.id == id }?.name }
+
 /**
- * The desktop's own library (Batch 7b): the series the chosen folder's books
- * name, the volumes of the one picked (straight to its chapters when it has
- * but one), and a chapter in a scroll reader — the phone's Local Library, to
- * a degree, for a screen with a mouse.
+ * The rail's shelves, as the phone's drawer and the companion's own shelf
+ * rail show them: All and Unshelved with their counts, every shelf with its
+ * count and its rename and delete, and a new one to make.
+ */
+@Composable
+private fun LocalShelfRail(state: AppState) {
+    val shelves = state.localShelves
+    var newShelf by remember { mutableStateOf(false) }
+    var renameShelf by remember { mutableStateOf<LocalCategory?>(null) }
+    var deleteShelf by remember { mutableStateOf<LocalCategory?>(null) }
+
+    Text("Shelves", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
+    FilterRow("All series (${state.localSeries.size})", state.localFilter == Filter.All) {
+        state.localFilter = Filter.All
+    }
+    FilterRow("Unshelved (${unshelved(state.localSeries, shelves)})", state.localFilter == Filter.Unshelved) {
+        state.localFilter = Filter.Unshelved
+    }
+    shelves.cats.forEach { shelf ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            FilterRow(
+                "${shelf.name} (${seriesOn(shelf.id, state.localSeries, shelves)})",
+                state.localFilter == Filter.Shelf(shelf.id),
+                Modifier.weight(1f)
+            ) { state.localFilter = Filter.Shelf(shelf.id) }
+            IconButton(onClick = { renameShelf = shelf }, modifier = Modifier.size(22.dp)) {
+                Icon(Icons.Filled.Edit, "Rename shelf", Modifier.size(14.dp))
+            }
+            IconButton(onClick = { deleteShelf = shelf }, modifier = Modifier.size(22.dp)) {
+                Icon(Icons.Filled.Delete, "Delete shelf", Modifier.size(14.dp))
+            }
+        }
+    }
+    TextButton(onClick = { newShelf = true }) {
+        Icon(Icons.Filled.Add, null, Modifier.size(16.dp)); Text(" New shelf", style = MaterialTheme.typography.bodySmall)
+    }
+
+    if (newShelf) {
+        TextEditDialog("New shelf", "", confirmLabel = "Create", onConfirm = { name ->
+            newShelf = false
+            editLocalShelves(state) { Categories.add(it, name) }
+        }, onDismiss = { newShelf = false })
+    }
+    renameShelf?.let { shelf ->
+        TextEditDialog("Rename shelf", shelf.name, onConfirm = { name ->
+            renameShelf = null
+            editLocalShelves(state) { Categories.rename(it, shelf.id, name) }
+        }, onDismiss = { renameShelf = null })
+    }
+    deleteShelf?.let { shelf ->
+        ConfirmDialog(
+            "Delete shelf \"${shelf.name}\"?",
+            "Series on it fall back to Unshelved. No books are deleted.",
+            danger = true,
+            onConfirm = {
+                val s = shelf; deleteShelf = null
+                editLocalShelves(state) { Categories.delete(it, s.id) }
+            },
+            onDismiss = { deleteShelf = null }
+        )
+    }
+}
+
+/** The menu that moves the selected series to a shelf, or off theirs — the rail's bulk bar. */
+@Composable
+private fun BulkShelfMenu(state: AppState) {
+    val shelves = state.localShelves
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Button(onClick = { open = true }, enabled = shelves.cats.isNotEmpty()) { Text("Move to shelf…") }
+        DropdownMenu(open, { open = false }) {
+            shelves.cats.forEach { shelf ->
+                DropdownMenuItem(text = { Text(shelf.name) }, onClick = {
+                    open = false
+                    val ids = state.localSelection.toList()
+                    editLocalShelves(state) { s -> ids.fold(s) { acc, id -> Categories.move(acc, id, shelf.id) } }
+                })
+            }
+            DropdownMenuItem(text = { Text("Unshelve") }, onClick = {
+                open = false
+                val ids = state.localSelection.toList()
+                editLocalShelves(state) { s -> ids.fold(s) { acc, id -> Categories.move(acc, id, null) } }
+            })
+        }
+    }
+}
+
+/**
+ * The series page's shelf button, as the phone's ⚑: it names the shelf the
+ * series sits on, and its menu moves the series — to a shelf, off it, or to
+ * a shelf made on the spot when there is none yet.
+ */
+@Composable
+private fun ShelfMenu(state: AppState, series: LocalLibrary.Series) {
+    val shelves = state.localShelves
+    val current = shelves.shelfNameOf(series.id)
+    var open by remember { mutableStateOf(false) }
+    var newShelf by remember { mutableStateOf(false) }
+    Box {
+        TextButton(
+            onClick = { open = true },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.widthIn(max = 150.dp)
+        ) {
+            Icon(Icons.Filled.Flag, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
+            Spacer(Modifier.width(4.dp))
+            Text(
+                current ?: "Shelf…", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        DropdownMenu(open, { open = false }) {
+            if (shelves.cats.isEmpty()) {
+                DropdownMenuItem(text = { Text("New shelf…") }, onClick = { open = false; newShelf = true })
+            }
+            shelves.cats.forEach { shelf ->
+                DropdownMenuItem(text = { Text(shelf.name) }, onClick = {
+                    open = false
+                    editLocalShelves(state) { Categories.move(it, series.id, shelf.id) }
+                })
+            }
+            if (current != null) {
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text("Unshelve") }, onClick = {
+                    open = false
+                    editLocalShelves(state) { Categories.move(it, series.id, null) }
+                })
+            }
+        }
+    }
+    if (newShelf) {
+        TextEditDialog("New shelf", "", confirmLabel = "Create", onConfirm = { name ->
+            newShelf = false
+            // The series goes onto the shelf that was just made for it.
+            editLocalShelves(state) { s ->
+                val made = Categories.add(s, name)
+                Categories.move(made, series.id, made.cats.last().id)
+            }
+        }, onDismiss = { newShelf = false })
+    }
+}
+
+/**
+ * The desktop's own library (Batch 7b): the shelves and the series the
+ * chosen folder's books name, the volumes of the one picked (straight to its
+ * chapters when it has but one), and a chapter in a scroll reader — the
+ * phone's Local Library, to a degree, for a screen with a mouse.
  */
 @Composable
 fun LocalLibraryPane(state: AppState) {
@@ -191,6 +384,28 @@ fun LocalLibraryPane(state: AppState) {
                         Text("Rescan")
                     }
                 }
+                LocalShelfRail(state)
+                OutlinedTextField(
+                    state.localQuery, { state.localQuery = it },
+                    placeholder = { Text("Search series, volumes, authors") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                )
+                // The bulk bar: what the checkboxes picked goes to a shelf together.
+                if (state.localSelection.isNotEmpty()) {
+                    Surface(tonalElevation = 4.dp) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("${state.localSelection.size} selected", style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.weight(1f))
+                            BulkShelfMenu(state)
+                            Spacer(Modifier.width(4.dp))
+                            TextButton(onClick = { state.localSelection = emptySet() }) { Text("Clear") }
+                        }
+                    }
+                }
                 if (state.localSeries.isEmpty()) {
                     Text(
                         if (state.config.libraryFolder.isBlank()) "Choose a folder of epubs to begin."
@@ -199,28 +414,48 @@ fun LocalLibraryPane(state: AppState) {
                         modifier = Modifier.padding(16.dp)
                     )
                 }
-                LazyColumn {
-                    items(state.localSeries, key = { it.id }) { series ->
+                val visible = remember(state.localSeries, state.localShelves, state.localFilter, state.localQuery) {
+                    visibleLocalSeries(state)
+                }
+                val shelves = state.localShelves
+                LazyColumn(Modifier.weight(1f)) {
+                    items(visible, key = { it.id }) { series ->
                         val picked = series.id == state.localSeriesPicked?.id
                         val first = series.volumes.first()
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                                 .background(if (picked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-                                .clickable { openLocalSeries(state, series) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            CoverTile(state, first, 44, 60)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(series.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                val count = if (series.volumes.size == 1) "1 volume · ${first.chapters} chapters" else "${series.volumes.size} volumes"
-                                Text(
-                                    listOfNotNull(series.volumes.firstOrNull { it.author.isNotBlank() }?.author, count).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
+                            Checkbox(
+                                checked = series.id in state.localSelection,
+                                onCheckedChange = { on ->
+                                    state.localSelection = if (on) state.localSelection + series.id else state.localSelection - series.id
+                                },
+                                modifier = Modifier.padding(start = 2.dp)
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                                    .clickable { openLocalSeries(state, series) }
+                                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                            ) {
+                                CoverTile(state, first, 44, 60)
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(series.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    val count = if (series.volumes.size == 1) "1 volume · ${first.chapters} chapters" else "${series.volumes.size} volumes"
+                                    Text(
+                                        listOfNotNull(
+                                            series.volumes.firstOrNull { it.author.isNotBlank() }?.author,
+                                            count,
+                                            shelves.shelfNameOf(series.id)
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -229,7 +464,8 @@ fun LocalLibraryPane(state: AppState) {
 
             val volumes = state.localVolumes
             val book = state.localBook
-            if (book == null && volumes == null) {
+            val picked = state.localSeriesPicked
+            if (picked == null) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     Text("Pick a series.", style = MaterialTheme.typography.bodyLarge)
                 }
@@ -238,14 +474,18 @@ fun LocalLibraryPane(state: AppState) {
 
             VerticalDivider()
             Column(Modifier.width(240.dp).fillMaxHeight()) {
-                if (book == null) {
-                    // a series of several volumes, before one is picked
+                // The series' own row: its name and its shelf, as the phone's series page heads it.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        state.localSeriesPicked?.name.orEmpty(), style = MaterialTheme.typography.titleSmall,
+                        picked.name, style = MaterialTheme.typography.titleSmall,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, bottom = 10.dp)
                     )
-                    LazyColumn {
+                    ShelfMenu(state, picked)
+                }
+                when {
+                    // a series of several volumes, before one is picked
+                    book == null && volumes != null -> LazyColumn {
                         items(volumes.orEmpty(), key = { it.path }) { volume ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -259,32 +499,35 @@ fun LocalLibraryPane(state: AppState) {
                             }
                         }
                     }
-                } else {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        // Back to the volumes of a series that has several.
-                        if (volumes != null) {
-                            TextButton(
-                                onClick = { state.localBook = null; state.localDoc = null; state.localChapters = emptyList() },
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) { Text("‹ Volumes") }
-                        }
-                        Text(
-                            book.title, style = MaterialTheme.typography.titleSmall,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(end = 12.dp)
-                        )
-                    }
-                    LazyColumn {
-                        itemsIndexed(state.localChapters, key = { i, entry -> "$i:${entry.second}" }) { i, (title, _) ->
+                    // a series of one volume while its chapters load: the header says which, that is all
+                    book == null -> {}
+                    else -> {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            // Back to the volumes of a series that has several.
+                            if (volumes != null) {
+                                TextButton(
+                                    onClick = { state.localBook = null; state.localDoc = null; state.localChapters = emptyList() },
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) { Text("‹ Volumes") }
+                            }
                             Text(
-                                title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (i == state.localIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                book.title, style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth()
-                                    .clickable { readLocalChapter(state, i) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                modifier = Modifier.weight(1f).padding(end = 12.dp)
                             )
+                        }
+                        LazyColumn {
+                            itemsIndexed(state.localChapters, key = { i, entry -> "$i:${entry.second}" }) { i, (title, _) ->
+                                Text(
+                                    title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (i == state.localIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clickable { readLocalChapter(state, i) }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -306,7 +549,11 @@ fun LocalLibraryPane(state: AppState) {
                 val doc = state.localDoc
                 if (doc == null) {
                     Text(
-                        if (book == null) "Pick a volume." else "This chapter could not be read.",
+                        when {
+                            book == null && volumes != null -> "Pick a volume."
+                            book == null -> "Opening…"
+                            else -> "This chapter could not be read."
+                        },
                         style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(24.dp)
                     )
                 } else {

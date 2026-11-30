@@ -58,7 +58,7 @@ import java.util.Date
 
 // ---------------------------------------------------------------- state
 
-/** Left-rail filter. */
+/** A shelf rail's filter: every series, the unshelved, or one shelf's. */
 sealed interface Filter {
     data object All : Filter
     data object Unshelved : Filter
@@ -101,6 +101,12 @@ class AppState {
     var localChapters by mutableStateOf<List<Pair<String, String>>>(emptyList())
     var localIndex by mutableStateOf(0)
     var localDoc by mutableStateOf<LocalLibrary.Chapter?>(null)
+    // Its shelves and the rail's own filter, query and selection — the
+    // phone's drawer and multi-select, for the series of this computer.
+    var localShelves by mutableStateOf(com.patchscratch.novelnotifier.CategoryState())
+    var localFilter by mutableStateOf<Filter>(Filter.All)
+    var localQuery by mutableStateOf("")
+    var localSelection by mutableStateOf<Set<String>>(emptySet())
     val local by lazy { LocalLibrary(File(System.getProperty("user.home"), ".novelnotifier-desktop")) }
 }
 
@@ -606,8 +612,9 @@ fun ShelvesPane(state: AppState, width: Modifier) {
     }
 }
 
+/** One line of a shelf rail: the label, marked as the one shown when [selected]. */
 @Composable
-private fun FilterRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun FilterRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         shape = MaterialTheme.shapes.medium,

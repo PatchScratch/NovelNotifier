@@ -2,6 +2,8 @@ package com.patchscratch.novelnotifier.companion
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.patchscratch.novelnotifier.Categories
+import com.patchscratch.novelnotifier.CategoryState
 import com.patchscratch.novelnotifier.EpubServing
 import com.patchscratch.novelnotifier.LibraryTitles
 import com.patchscratch.novelnotifier.TranslationEdits
@@ -28,6 +30,10 @@ import java.io.File
  * [home] holds the index (`library.json`). The books stay where they are and
  * are never written to. An opened publication stays open for the session, so
  * a chapter turn is an in-memory read.
+ *
+ * The library's shelves live in the same index and follow the phone's shelf
+ * rules ([Categories], in the shared module): a series sits on one shelf or
+ * none, and deleting a shelf puts its series back among the unshelved.
  */
 class LocalLibrary(private val home: File) {
 
@@ -89,6 +95,16 @@ class LocalLibrary(private val home: File) {
 
     /** Give a series a description of the reader's own; a blank one clears it. */
     fun describeSeries(id: String, description: String) = editSeries(id) { it.put("description", description.trim()) }
+
+    /** The library's shelves, and which series sits on which. Empty until the reader makes one. */
+    fun shelves(): CategoryState = synchronized(indexLock) { shelvesOf(index()) }
+
+    /** Keep the shelves as [state] says — a whole state, as [Categories]' rules return one — and give it back. */
+    fun setShelves(state: CategoryState): CategoryState = synchronized(indexLock) {
+        index().put("shelves", JSONObject(Categories.toJson(state)))
+        save()
+        state
+    }
 
     /**
      * Open every epub directly under [folder] that the index does not hold,
@@ -166,14 +182,14 @@ class LocalLibrary(private val home: File) {
     }
 
     // --- the index ------------------------------------------------------------
-
-    // --- the index ------------------------------------------------------------
     // One JSON document under [home], read once and written whole, atomically:
     //   { "version": 1,
     //     "books":  [ {path, title, author, chapters, last} ],
-    //     "series": [ {id, name, description} ] }
+    //     "series": [ {id, name, description} ],
+    //     "shelves": { "cats": [{id, name, hidden}], "assign": {seriesId: shelfId} } }
     // The series notes hold only what the reader set by hand; a series'
     // volumes come from its books' titles, so nothing is ever duplicated.
+    // The shelves are the phone's shape (Categories.toJson), keyed by series id.
 
     private var index: JSONObject? = null
 
@@ -184,6 +200,7 @@ class LocalLibrary(private val home: File) {
             .put("version", 1)
             .put("books", loaded?.optJSONArray("books") ?: JSONArray())
             .put("series", loaded?.optJSONArray("series") ?: JSONArray())
+            .put("shelves", loaded?.optJSONObject("shelves") ?: JSONObject())
             .also { index = it }
     }
 
@@ -214,6 +231,9 @@ class LocalLibrary(private val home: File) {
         }.sortedBy { it.name.lowercase() }
     }
 
+    private fun shelvesOf(o: JSONObject): CategoryState =
+        Categories.parse(o.optJSONObject("shelves")?.toString().orEmpty())
+
     private fun save() {
         home.mkdirs()
         TranslationEdits.writeTextAtomic(indexFile, index().toString())
@@ -237,4 +257,21 @@ class LocalLibrary(private val home: File) {
         change(note)
         save()
     }
+}
+
+// --- what the rail shows: the phone's drawer, with its counts and its filter -------------
+
+/** How many of [series] sit on the shelf [shelfId]; a series sits on one shelf or none. */
+fun seriesOn(shelfId: String, series: List<LocalLibrary.Series>, shelves: CategoryState): Int =
+    series.count { shelves.assign[it.id] == shelfId }
+
+/** How many of [series] sit on no shelf. */
+fun unshelved(series: List<LocalLibrary.Series>, shelves: CategoryState): Int =
+    series.count { shelves.assign[it.id] == null }
+
+/** The series a filter shows: all of them, the unshelved, or one shelf's. */
+fun seriesUnder(filter: Filter, series: List<LocalLibrary.Series>, shelves: CategoryState): List<LocalLibrary.Series> = when (filter) {
+    Filter.All -> series
+    Filter.Unshelved -> series.filter { shelves.assign[it.id] == null }
+    is Filter.Shelf -> series.filter { shelves.assign[it.id] == filter.id }
 }
