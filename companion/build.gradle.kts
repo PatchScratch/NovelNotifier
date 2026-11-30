@@ -74,6 +74,19 @@ tasks.register<JavaExec>("browserCheck") {
     jvmArgs(JCEF_JVM_ARGS)
 }
 
+// The identity question of Batch 7f, with no window: do the shared parsers
+// read Novel Updates' desktop pages? Three polite loads in a hidden session
+// (the reading list, one series page, one search) through the app's own
+// scripts — it prints counts and never a page:
+//   ./gradlew nuIdentityCheck --args="/home/you/.cache/novelnotifier/companion"
+tasks.register<JavaExec>("nuIdentityCheck") {
+    group = "verification"
+    description = "Scrapes three Novel Updates pages in a hidden browser with the engine's own identity and reports what the shared parsers read."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.patchscratch.novelnotifier.companion.NuIdentityCheckKt")
+    jvmArgs(JCEF_JVM_ARGS)
+}
+
 compose.desktop {
     application {
         mainClass = "com.patchscratch.novelnotifier.companion.MainKt"

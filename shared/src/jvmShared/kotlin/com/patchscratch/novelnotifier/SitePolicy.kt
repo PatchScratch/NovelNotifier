@@ -37,9 +37,33 @@ object SitePolicy {
         return DESKTOP_CHROME_HOSTS.any { h == it || h.endsWith(".$it") }
     }
 
-    /** The User-Agent to load [url] with — desktop Chrome on those hosts, the cleaned mobile one elsewhere. */
-    fun uaFor(url: String, current: String): String =
-        if (wantsDesktopChrome(url)) CHROME_DESKTOP_UA else chromeMobileUserAgent(current)
+    /**
+     * The mobile Chrome the desktop app presents on every host but the
+     * desktop-Chrome ones (Batch 7f). The phone presents its WebView's own
+     * identity, and the scrape scripts were written against the pages that
+     * identity is served; a desktop engine presenting its own is served
+     * other pages — measured 2026-11-30, with the engine's own identity
+     * Novel Updates' reading-list page has no table for listPageJs to read,
+     * and its live search answers with a page instead of results. So an
+     * identity that is not a phone's becomes this one on every host, and
+     * Cloudflare's clearance is bound to it everywhere, hidden sessions and
+     * on-screen pages alike. Bump the Chrome version when the phone's
+     * WebView moves on.
+     */
+    const val MOBILE_CHROME_UA =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.8103.50 Mobile Safari/537.36"
+
+    /**
+     * The User-Agent to load [url] with — desktop Chrome on those hosts, a
+     * mobile one everywhere else. [current] is the browser's own: the
+     * Android WebView's is kept (cleaned), since it already says Mobile;
+     * a desktop engine's does not, and is replaced.
+     */
+    fun uaFor(url: String, current: String): String {
+        if (wantsDesktopChrome(url)) return CHROME_DESKTOP_UA
+        val cleaned = chromeMobileUserAgent(current)
+        return if (cleaned.contains("Mobile")) cleaned else MOBILE_CHROME_UA
+    }
 
     /** True for a host on the never-load list, or a subdomain of one. */
     fun isProhibited(host: String): Boolean =

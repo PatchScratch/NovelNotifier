@@ -1,6 +1,7 @@
 package com.patchscratch.novelnotifier.companion
 
 import com.patchscratch.novelnotifier.DebugLog
+import com.patchscratch.novelnotifier.SitePolicy
 import com.patchscratch.novelnotifier.WebPlatform
 import com.patchscratch.novelnotifier.WebSession
 import java.util.concurrent.ConcurrentHashMap
@@ -18,6 +19,7 @@ import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.handler.CefMessageRouterHandlerAdapter
 import org.cef.handler.CefRequestHandlerAdapter
 import org.cef.network.CefRequest
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -235,10 +237,13 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
     /**
      * Through DevTools, which changes what the page's navigator says as well
      * as the header: a header rule alone leaves navigator.userAgent as it was,
-     * which is how a site tells.
+     * which is how a site tells. For the mobile identity the client hints are
+     * made to agree too (see [mobileMetadata]).
      */
     private fun overrideUserAgent(b: CefBrowser, ua: String) {
-        runCatching { b.devToolsClient?.executeDevToolsMethod("Emulation.setUserAgentOverride", JSONObject().put("userAgent", ua).toString()) }
+        val params = JSONObject().put("userAgent", ua).put("acceptLanguage", "en-US,en")
+        mobileMetadata(ua)?.let { params.put("platform", "Android").put("userAgentMetadata", it) }
+        runCatching { b.devToolsClient?.executeDevToolsMethod("Emulation.setUserAgentOverride", params.toString()) }
     }
 
     override fun close() = destroy()
@@ -255,6 +260,34 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
 
     companion object {
         const val EVAL_TIMEOUT_MS = 20_000
+
+        /**
+         * What a page's navigator.userAgentData says for the mobile identity
+         * (Batch 7f): the UA string alone leaves the client hints saying
+         * "desktop, Linux", and a site that reads them can tell. Derived from
+         * the UA's own model, Android and Chrome versions, shaped as Chrome's
+         * own (a GREASE brand first). Null for any other identity.
+         */
+        internal fun mobileMetadata(ua: String): JSONObject? {
+            if (ua != SitePolicy.MOBILE_CHROME_UA) return null
+            val version = Regex("""Chrome/(\d+(?:\.\d+)*)""").find(ua)?.groupValues?.get(1) ?: return null
+            val major = version.substringBefore('.')
+            val android = Regex("""Android ([\d.]+)""").find(ua)?.groupValues?.get(1).orEmpty()
+            val model = Regex("""Android [\d.]+; ([^;)]+)""").find(ua)?.groupValues?.get(1).orEmpty()
+            fun brands(v: String) = JSONArray()
+                .put(JSONObject().put("brand", "Not/A)Brand").put("version", "8"))
+                .put(JSONObject().put("brand", "Chromium").put("version", v))
+                .put(JSONObject().put("brand", "Google Chrome").put("version", v))
+            return JSONObject()
+                .put("brands", brands(major))
+                .put("fullVersionList", brands(version))
+                .put("platform", "Android")
+                .put("platformVersion", android)
+                .put("architecture", "")
+                .put("model", model)
+                .put("mobile", true)
+                .put("bitness", "")
+        }
 
         /** How long a new browser's blank page is given to load before what waits for it goes anyway. */
         const val READY_FALLBACK_MS = 3_000
