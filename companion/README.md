@@ -51,8 +51,15 @@ no phone involved: **This computer's library** on the connect screen, or
   you left each volume is remembered. A chapter the book has a translation
   of shows it under each paragraph; click a translated paragraph to correct
   it — the correction is marked and stands through later translations, the
-  phone's own rule (`TranslationSidecar`, shared). Translations arrive from
-  the phone with the sync; nothing translates on the desktop yet.
+  phone's own rule (`TranslationSidecar`, shared). Nothing translates on
+  the desktop yet: its translations arrive from the phone.
+- **Sync now** (with a phone paired) — one round of two-way translation
+  sync with the phone: the chapters and lock files changed on each side
+  meet through the shared rules, so a correction is never overwritten and
+  both sides' glossary lines are kept. What one side cannot take — a book
+  it does not have, a site chapter (this computer has none) — is said in
+  the status line and left alone; nothing is ever deleted or created by a
+  sync. The first sync announces everything this computer already has.
 - The index is `~/.novelnotifier-desktop/library.json`; the folder is kept
   in the companion's config.
 
@@ -136,6 +143,9 @@ ported Readium parser from `~/.m2`, as `shared-jvm` and `readium-*:3.4.0-jvm1`:
 - `LocalPane.kt` — its screen and the scroll reader.
 - `LocalLockFiles.kt` — the translation lock files of this computer's
   library, on the shared `LockFiles` (tested).
+- `LocalSync.kt` — the desktop's end of two-way sync with the phone: the
+  list of what the phone has not taken, the journal, and the taking of the
+  phone's changes by the shared rules (tested against a scripted phone).
 - `LocalLockPane.kt` — their editor.
 - `Main.kt` — Compose Desktop UI.
 - `UiScale.kt` — how large the UI is drawn (unit-tested).

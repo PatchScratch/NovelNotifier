@@ -105,6 +105,22 @@ fun visibleLocalSeries(state: AppState): List<LocalLibrary.Series> {
     }
 }
 
+/**
+ * One sync with the paired phone (Batch 7d): its translations and lock
+ * files and ours meet through the shared rules, and the status line says
+ * what came of it. What it took shows at once — the open chapter is read
+ * again, and the lock editor's fields reload on their own.
+ */
+fun syncNow(state: AppState) {
+    val api = state.api ?: return
+    inBackground(state, work = {
+        val report = state.localSync.sync(api::sync)
+        state.message = "Sync: ${report.summary()}"
+    }, then = {
+        if (state.localBook != null) readLocalChapter(state, state.localIndex)
+    })
+}
+
 /** Open a series: straight to its chapters when it is one volume, to its volumes when it is several. */
 fun openLocalSeries(state: AppState, series: LocalLibrary.Series) {
     state.localSeriesPicked = series
@@ -381,7 +397,9 @@ fun LocalLibraryPane(state: AppState) {
                     modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
                 )
                 Text(state.message, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Translations meet the phone's only when asked for (Wayne's default: a manual "Sync now").
                 if (state.api != null) {
+                    TextButton(onClick = { syncNow(state) }, enabled = !state.busy) { Text("Sync now") }
                     TextButton(onClick = { state.localView = false }) { Text("Phone") }
                 } else {
                     TextButton(onClick = { state.localView = false }) { Text("Pair a phone…") }

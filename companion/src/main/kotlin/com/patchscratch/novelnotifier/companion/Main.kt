@@ -112,6 +112,9 @@ class AppState {
     var localLocksOpen by mutableStateOf(false)
     var localLocksFor by mutableStateOf<LocalLibrary.Series?>(null)
     val localLocks by lazy { LocalLockFiles(File(System.getProperty("user.home"), ".novelnotifier-desktop")) }
+    // Made at once, not on first use: from the first moment it hears every
+    // write of a translation or a lock file, as the phone's journal does.
+    val localSync = LocalSync(File(System.getProperty("user.home"), ".novelnotifier-desktop"), local, localLocks)
     // The translated paragraph being corrected, in the open chapter; null when no dialog is up.
     var localEditing by mutableStateOf<Int?>(null)
 }

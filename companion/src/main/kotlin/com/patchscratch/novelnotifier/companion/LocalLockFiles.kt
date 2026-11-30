@@ -23,6 +23,12 @@ class LocalLockFiles(home: File) {
 
     private val root = File(home, "xlate")
 
+    /**
+     * Told after every write that changed a file — the sync journals from it.
+     * [origin] is the peer whose change a write is, for a sync; null for ours.
+     */
+    var onWrite: ((seriesKey: String, name: String, origin: String?) -> Unit)? = null
+
     /** Bumped by every write that changed a file — an open editor reloads on it. */
     var revision by mutableStateOf(0)
         private set
@@ -39,14 +45,32 @@ class LocalLockFiles(home: File) {
      * else — typing in the prompt never rewrites a glossary a sync has just
      * extended.
      */
-    fun write(seriesKey: String, name: String, text: String): Boolean {
+    fun write(seriesKey: String, name: String, text: String, origin: String? = null): Boolean {
         val changed = try {
             LockFiles.write(file(seriesKey, name), text)
         } catch (_: Exception) {
             return false
         }
-        if (changed) revision++
+        if (changed) {
+            revision++
+            onWrite?.invoke(seriesKey, name, origin)
+        }
         return changed
+    }
+
+    /** Which of the three lock files a layer holds. A look: nothing is created. */
+    fun present(seriesKey: String): List<String> = LockFiles.present(LockFiles.layerDir(root, seriesKey))
+
+    /**
+     * The loser of a lock-file conflict, kept beside the winner — the sync
+     * never deletes. Written whole, never over an earlier loser of the same
+     * second.
+     */
+    fun keepConflict(seriesKey: String, name: String, content: String, at: Long): File {
+        val f = file(seriesKey, LockFiles.conflictName(name, at) { candidate -> !file(seriesKey, candidate).exists() })
+        com.patchscratch.novelnotifier.TranslationEdits.writeTextAtomic(f, content)
+        revision++
+        return f
     }
 
     /** The conflict copies a layer's folder holds — the older versions sync kept beside the winners. */

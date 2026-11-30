@@ -9,6 +9,7 @@ import com.patchscratch.novelnotifier.LibraryTitles
 import com.patchscratch.novelnotifier.SeriesNameIndex
 import com.patchscratch.novelnotifier.TranslationEdits
 import com.patchscratch.novelnotifier.TranslationSidecar
+import com.patchscratch.novelnotifier.TranslationSync
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -206,6 +207,36 @@ class LocalLibrary(private val home: File) {
 
     /** The chapters of a book that carry a translation, in order. */
     fun translatedChapters(book: Book): List<Int> = TranslationSidecar.chapters(translations, sidecarId(book))
+
+    // --- what the sync (LocalSync) needs of the store ---------------------------
+
+    /** Every sidecar here, by the id its file is named by. */
+    fun translatedBooks(): List<String> = TranslationSidecar.books(translations)
+
+    /** The chapters of a sidecar that carry a translation, by the sidecar's id. */
+    fun translatedChapters(bookId: String): List<Int> = TranslationSidecar.chapters(translations, bookId)
+
+    /** A chapter's stored translation by the sidecar's id, with its record of corrections; null when it has none. */
+    fun translationOf(bookId: String, chapter: Int): Pair<List<String>, TranslationEdits.Meta?>? =
+        TranslationSidecar.get(translations, bookId, chapter)?.let { it to TranslationSidecar.meta(translations, bookId, chapter) }
+
+    /**
+     * Another device's translation of a chapter, folded into the book's
+     * sidecar by the shared rule (TranslationSync.mergeChapter) — the sync's
+     * way in. False when nothing changed.
+     */
+    fun applySyncedTranslation(bookId: String, chapter: Int, incoming: TranslationSync.Chapter, origin: String?): Boolean =
+        TranslationSidecar.applySynced(translations, bookId, chapter, incoming, origin)
+
+    /**
+     * The rows LibraryFingerprints is built from: every indexed book under
+     * its sidecar id, with the file's size — or -1 when the file is gone.
+     * From the index alone; no epub is opened.
+     */
+    fun fingerprintRows(): List<JSONObject> = books().map {
+        JSONObject().put("id", sidecarId(it)).put("title", it.title).put("chapters", it.chapters)
+            .put("bytes", it.file.takeIf { f -> f.isFile }?.length() ?: -1L)
+    }
 
     /**
      * The book's cover, scaled down once for a list; null when the book has

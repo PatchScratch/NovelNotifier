@@ -120,6 +120,15 @@ class CompanionApi(baseUrl: String, private val token: String) {
         if (resp.statusCode() == 200) resp.body() else null
     } catch (_: Exception) { null }
 
+    /**
+     * POST /api/v1/sync — one round of two-way translation sync. The request
+     * and the reply are the wire shape as it is: LocalSync builds the one
+     * and reads the other, with the rules the phone's own service uses.
+     * A longer timeout — the phone parses and merges what it is handed.
+     */
+    fun sync(body: JSONObject): JSONObject =
+        JSONObject(request("/api/v1/sync", "POST", body.toString(), timeoutMs = 180_000))
+
     // ------------------------------------------------------------ mutations
 
     fun shelfCreate(libraryId: String, name: String) =
