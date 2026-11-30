@@ -16,12 +16,14 @@ package com.patchscratch.novelnotifier.companion
  */
 data class MergeSuggestion(val from: SeriesRow, val into: SeriesRow, val reason: String)
 
+/** The two passes that find the pairs the panel shows. */
 object MergeSuggestions {
 
     /** Normalize for comparison: lowercase, strip punctuation/whitespace. */
     fun normalize(name: String): String =
         name.lowercase().replace(Regex("[\\p{Punct}\\s　、。・…]+"), "")
 
+    /** Edit distance, on two rows of memory. */
     fun levenshtein(a: String, b: String): Int {
         if (a == b) return 0
         if (a.isEmpty()) return b.length
@@ -42,6 +44,7 @@ object MergeSuggestions {
         return prev[b.length]
     }
 
+    /** Same-key collisions first, then near-identical names, at most [limit] pairs in all. */
     fun forSeries(series: List<SeriesRow>, limit: Int = 300): List<MergeSuggestion> {
         val out = mutableListOf<MergeSuggestion>()
         val seen = HashSet<Pair<String, String>>()

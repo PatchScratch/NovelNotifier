@@ -45,10 +45,13 @@ object TranslationEdits {
     ) {
         val anyEdited: Boolean get() = edited.any { it }
 
+        /** When the paragraph was last corrected by hand; 0 if never. */
         fun editTime(index: Int): Long = editedAt.getOrElse(index) { 0L }
 
+        /** When "use machine translation again" lifted the paragraph's mark; 0 if never. */
         fun liftTime(index: Int): Long = liftedAt.getOrElse(index) { 0L }
 
+        /** The text a losing correction had, one per line when several were kept; blank if none. */
         fun loser(index: Int): String = superseded.getOrElse(index) { "" }
 
         /** True when anything beyond the paragraph list is on record. */
@@ -136,8 +139,10 @@ object TranslationEdits {
         )
     }
 
+    /** A record as the sidecar stores it; what is not on record is left out. */
     fun metaToJson(meta: Meta): String = metaToJsonObject(meta).toString()
 
+    /** Back again; null for a missing or unreadable record. */
     fun metaFromJson(json: String?): Meta? = json?.let { j ->
         try {
             metaFromJsonObject(JSONObject(j))

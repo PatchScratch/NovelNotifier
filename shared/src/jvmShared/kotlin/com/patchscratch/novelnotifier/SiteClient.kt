@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
  */
 object SiteClient {
 
+    /** One headless browser each. AlphaPolis needs none — it is served by headless cookie-jar HTTP. */
     enum class Site { NU, SYOSETU, KAKUYOMU }
 
     /** What a screen wants done and how to tell it the result. */
@@ -37,6 +38,7 @@ object SiteClient {
         val timeoutMs: Long = 30_000,
         val onComplete: (Result) -> Unit
     ) {
+        /** How a request ended. */
         sealed class Result {
             data class Success(val html: String) : Result()
             data class Cloudflare(val url: String) : Result()

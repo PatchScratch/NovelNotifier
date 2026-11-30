@@ -30,16 +30,20 @@ object TranslationSidecar {
      */
     @Volatile var onChange: ((bookId: String, chapterIndex: Int, origin: String?) -> Unit)? = null
 
+    /** A book's sidecar file: <dir>/<bookId>.json. */
     fun file(dir: File, bookId: String): File = File(dir, "$bookId.json")
 
+    /** A chapter's stored paragraphs; null when it has none. */
     fun get(dir: File, bookId: String, chapterIndex: Int): List<String>? = synchronized(lock) {
         paragraphs(read(file(dir, bookId)), chapterIndex)
     }
 
+    /** A chapter's record of corrections; null when none was ever kept. */
     fun meta(dir: File, bookId: String, chapterIndex: Int): TranslationEdits.Meta? = synchronized(lock) {
         metaOf(read(file(dir, bookId)), chapterIndex)
     }
 
+    /** Whether the book's chapter carries a translation. */
     fun has(dir: File, bookId: String, chapterIndex: Int): Boolean =
         get(dir, bookId, chapterIndex) != null
 
@@ -107,6 +111,7 @@ object TranslationSidecar {
         dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
             ?.map { it.name.removeSuffix(".json") }?.sorted() ?: emptyList()
 
+    /** Forget a book's sidecar — when the book leaves the library. */
     fun deleteBook(dir: File, bookId: String) {
         runCatching { file(dir, bookId).delete() }
     }

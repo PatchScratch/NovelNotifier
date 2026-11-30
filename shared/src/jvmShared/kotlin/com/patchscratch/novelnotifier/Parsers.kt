@@ -129,12 +129,14 @@ fun sortedReleases(releases: List<Release>, newestFirst: Boolean): List<Release>
     return releases.sortedWith(cmp)
 }
 
+/** Whether a series' cached releases already cover every page NU lists, so no re-scrape is needed. */
 fun cacheHasAllPages(maxPage: Int, loadedPage: Int, releaseCount: Int): Boolean {
     if (releaseCount <= 0) return false
     if (maxPage <= 1) return true
     return loadedPage >= maxPage
 }
 
+/** "Drops the placeholder options NU puts in its list menu ("Select…", "---"), keeping real list names only." */
 fun isRealListName(name: String): Boolean {
     val t = name.trim()
     if (t.isBlank()) return false
@@ -145,6 +147,7 @@ fun isRealListName(name: String): Boolean {
         lower != "--"
 }
 
+/** NU's rating cell, which carries extra text, down to the number — or the raw text when there is none. */
 fun prettyRating(raw: String): String {
     val score = Regex("""(\d+(?:\.\d+)?)""").find(raw)?.groupValues?.get(1)
     return score ?: raw.trim()
@@ -320,6 +323,7 @@ fun isLoginRedirect(url: String?): Boolean {
         (u.contains("novelupdates.com", ignoreCase = true) && u.contains("/login", ignoreCase = true))
 }
 
+/** True for the titles a Cloudflare interstitial wears. */
 fun isCloudflareTitle(title: String?): Boolean {
     val t = title.orEmpty()
     return t.contains("just a moment", ignoreCase = true) ||

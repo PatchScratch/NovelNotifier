@@ -31,14 +31,17 @@ object SitePolicy {
     const val CHROME_DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 
+    /** Hosts that check the browser's identity: they are loaded as a desktop Chrome, not as the WebView. */
     fun wantsDesktopChrome(url: String): Boolean {
         val h = runCatching { java.net.URI(url).host }.getOrNull() ?: return false
         return DESKTOP_CHROME_HOSTS.any { h == it || h.endsWith(".$it") }
     }
 
+    /** The User-Agent to load [url] with — desktop Chrome on those hosts, the cleaned mobile one elsewhere. */
     fun uaFor(url: String, current: String): String =
         if (wantsDesktopChrome(url)) CHROME_DESKTOP_UA else chromeMobileUserAgent(current)
 
+    /** True for a host on the never-load list, or a subdomain of one. */
     fun isProhibited(host: String): Boolean =
         host.isNotBlank() && PROHIBITED_HOSTS.any { host == it || host.endsWith(".$it") }
 }

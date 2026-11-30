@@ -6,6 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
+/**
+ * The notes that tell a hash-named file or folder whose it is: noted once,
+ * read back by the next process over the same folder, and never taken for a
+ * series when the file is not one.
+ */
 class SeriesNameIndexTest {
 
     private fun withIndex(test: (SeriesNameIndex, File) -> Unit) {

@@ -36,8 +36,10 @@ object XlateStack {
     const val GLOSSARY = TranslationKeys.LOCK_GLOSSARY
     const val VOICES = TranslationKeys.LOCK_VOICES
 
+    /** The lock files' root: filesDir/xlate, made on first use. */
     fun dir(context: Context): File = context.filesDir.resolve("xlate").apply { mkdirs() }
 
+    /** A series' layer under it, named by its key's hash: xlate/<hash>. Made on call. */
     fun seriesDir(context: Context, seriesUrl: String): File =
         dir(context).resolve(seriesUrl.hashCode().toUInt().toString()).apply { mkdirs() }
 
@@ -45,6 +47,7 @@ object XlateStack {
     private fun folder(context: Context, seriesKey: String): File =
         if (seriesKey.isBlank()) dir(context) else dir(context).resolve(seriesKey.hashCode().toUInt().toString())
 
+    /** The three lock files as one series sees them after layering. */
     data class LockFiles(val prompt: String, val glossary: String, val voices: String)
 
     /** Merged view of the lock files for a series (blank seriesUrl = global only). */
@@ -64,6 +67,7 @@ object XlateStack {
         )
     }
 
+    /** A lock file's text, trimmed; blank when it is absent or unreadable — a missing file is not an error. */
     fun read(f: File): String = try {
         if (f.isFile) f.readText().trim() else ""
     } catch (e: Exception) {

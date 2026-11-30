@@ -75,6 +75,7 @@ fun openLocalSeries(state: AppState, series: LocalLibrary.Series) {
     }
 }
 
+/** The native folder chooser; the choice is kept in the config and scanned at once. */
 fun chooseLocalFolder(state: AppState) {
     val chooser = JFileChooser().apply {
         fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
@@ -88,6 +89,7 @@ fun chooseLocalFolder(state: AppState) {
     scanLocalLibrary(state, openFirst = true)
 }
 
+/** Pick a volume: its chapters load, then the chapter where the reader left it. */
 fun openLocalBook(state: AppState, book: LocalLibrary.Book) = inBackground(state, work = {
     val chapters = state.local.chapters(book)
     withContext(Dispatchers.Main) {
@@ -98,6 +100,7 @@ fun openLocalBook(state: AppState, book: LocalLibrary.Book) = inBackground(state
     readLocalChapter(state, book.lastChapter.coerceIn(0, (state.localChapters.size - 1).coerceAtLeast(0)))
 })
 
+/** Show chapter [index] of the picked volume, and remember it as where the reader is. */
 fun readLocalChapter(state: AppState, index: Int) {
     val book = state.localBook ?: return
     if (index !in state.localChapters.indices) return
@@ -114,7 +117,9 @@ fun readLocalChapter(state: AppState, index: Int) {
 
 /** A chapter in reading order: each picture right before the paragraph the book anchors it to. */
 private sealed interface ReadingBlock {
+    /** An illustration, before the paragraph the book anchors it to. */
     data class Picture(val bitmap: ImageBitmap) : ReadingBlock
+    /** A paragraph of the chapter's text. */
     data class Paragraph(val text: String) : ReadingBlock
 }
 

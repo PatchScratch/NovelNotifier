@@ -27,8 +27,10 @@ object TranslationKeys {
     /** A library volume's own key — its lock files only when it belongs to no series. */
     fun libraryVolume(bookId: String): String = LIBRARY_SCHEME + bookId
 
+    /** A library key — a volume's own or a series'. */
     fun isLibrary(key: String): Boolean = key.startsWith(LIBRARY_SCHEME)
 
+    /** A library series' key (its page's), not a volume's. */
     fun isLibrarySeries(key: String): Boolean = key.startsWith(LIBRARY_SERIES_PREFIX)
 
     /**

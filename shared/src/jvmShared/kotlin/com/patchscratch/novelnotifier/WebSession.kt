@@ -34,6 +34,7 @@ interface WebSession {
     /** Release the browser for good. */
     fun destroy()
 
+    /** What a session reports about the pages it loads; every method has a no-op default, so a listener implements only what it needs. */
     interface Listener {
         fun onPageStarted(url: String) {}
         fun onPageFinished(url: String) {}

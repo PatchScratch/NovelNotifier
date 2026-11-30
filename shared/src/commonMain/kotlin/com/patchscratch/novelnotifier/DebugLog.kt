@@ -13,6 +13,8 @@ package com.patchscratch.novelnotifier
  * `DebugLog.init(context)`). Desktop: stdout.
  */
 expect object DebugLog {
+    /** One line to the log; on Android also into the rotating file. */
     fun log(tag: String, message: String)
+    /** The same with what went wrong; the stack trace goes along. */
     fun log(tag: String, message: String, error: Throwable?)
 }

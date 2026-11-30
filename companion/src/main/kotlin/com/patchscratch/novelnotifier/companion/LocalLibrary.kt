@@ -31,6 +31,7 @@ import java.io.File
  */
 class LocalLibrary(private val home: File) {
 
+    /** One epub as the index holds it. Its path IS its id: the same file is always the same book. */
     data class Book(
         val path: String, val title: String, val author: String, val chapters: Int,
         /** The chapter the reader last opened in this book; 0 until it opens one. */
@@ -77,6 +78,7 @@ class LocalLibrary(private val home: File) {
     /** Every book in the index, by title. Empty before the first [scan]. */
     fun books(): List<Book> = synchronized(indexLock) { booksOf(index()) }.sortedBy { it.title.lowercase() }
 
+    /** The indexed book at [path], if any. */
     fun book(path: String): Book? = books().firstOrNull { it.path == path }
 
     /** Every series the indexed books that are still there name, by name. */
@@ -85,6 +87,7 @@ class LocalLibrary(private val home: File) {
     /** Give a series a name of the reader's own; a blank one gives the title rule's back. */
     fun renameSeries(id: String, name: String) = editSeries(id) { it.put("name", name.trim()) }
 
+    /** Give a series a description of the reader's own; a blank one clears it. */
     fun describeSeries(id: String, description: String) = editSeries(id) { it.put("description", description.trim()) }
 
     /**

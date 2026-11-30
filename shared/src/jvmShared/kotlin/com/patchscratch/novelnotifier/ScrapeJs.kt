@@ -733,6 +733,7 @@ data class ReaderTocHarvest(
     val releases: List<Release> get() = entries.map { Release(chapter = it.label, group = "", date = "", url = it.url) }
 }
 
+/** The reader's ToC harvest (the readerTocHarvestJs reply) decoded; empty when the reply is malformed. */
 fun parseReaderToc(raw: String): ReaderTocHarvest {
     val body = unwrapJsResult(raw).trim()
     if (body.isBlank() || !body.startsWith("{")) return ReaderTocHarvest(emptyList(), emptyMap(), emptyMap(), false)
@@ -758,6 +759,26 @@ fun parseReaderToc(raw: String): ReaderTocHarvest {
     }.getOrDefault(ReaderTocHarvest(emptyList(), emptyMap(), emptyMap(), false))
 }
 
+/**
+ * The reader's chapter extractor: the JavaScript the reader's WebView runs on
+ * a loaded page. It answers in one of three ways, which the reader tells
+ * apart:
+ *
+ *  - a JSON object holding the chapter — [parseChapterExtract] reads it;
+ *  - `WAIT`: the page is still coming together, the reader tries again;
+ *  - `FAIL`, or `COVER…` / `COVER-DIRECT:<url>` / `COVER-TOC:<url>`: this is
+ *    not the chapter but a group, ToC or cover page — the reader follows the
+ *    address when one was found, and otherwise shows the page itself.
+ *
+ * [wanted] is the label of the chapter the reader is after ("c29");
+ * [seriesTitle] keeps a harvested ToC to this series.
+ *
+ * Every early exit records its reason in `window.__nnDiag`, which the reader
+ * logs as "diag=…". Read that before touching a selector, and check a change
+ * against the live page: a green ScrapeJsTest cannot see a host's HTML. The
+ * first container that accepts a page wins, so a platform's own container
+ * stands ahead of every generic one.
+ */
 fun chapterExtractJs(wanted: String = "", seriesTitle: String = ""): String = """
 (function() {
   try {

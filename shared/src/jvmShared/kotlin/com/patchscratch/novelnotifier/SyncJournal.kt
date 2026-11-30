@@ -28,6 +28,7 @@ class SyncJournal(
     private val file: File,
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
+    /** One line of the log: which thing ([kind] and [key]), when, and whose change it was. */
     data class Entry(val seq: Long, val at: Long, val origin: String?, val kind: String, val key: JSONObject) {
         /** The thing this entry names, whatever the order of [key]'s fields. */
         val identity: String get() = kind + "\u0000" + canonical(key)
@@ -40,6 +41,7 @@ class SyncJournal(
     /** [entries] oldest first; the [cursor] to ask from next; [more] when another page waits. */
     data class Page(val entries: List<Entry>, val cursor: Long, val more: Boolean)
 
+    /** Add one entry and return it. Safe from any thread. */
     @Synchronized
     fun append(origin: String?, kind: String, key: JSONObject): Entry {
         val entry = Entry(lastSeq() + 1, clock(), origin, kind, key)

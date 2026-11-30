@@ -25,6 +25,7 @@ actual object DebugLog {
     private var logFile: File? = null
     private val stamp = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
 
+    /** Point the file mirror at the app's filesDir; once, from Application.onCreate. */
     fun init(context: Context) {
         synchronized(lock) {
             if (logFile == null) logFile = context.filesDir.resolve("debug.log")

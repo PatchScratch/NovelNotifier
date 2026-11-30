@@ -14,6 +14,7 @@ object LibraryTitles {
      */
     fun seriesKey(title: String): String = strippedTitle(title).lowercase()
 
+    /** [title] without its volume token and edition qualifier — the series name a book's title declares. */
     fun strippedTitle(title: String): String {
         var t = title.trim()
         // Explicit markers: Vol./Volume/v/Book/第 + digits (+ optional 巻/卷).

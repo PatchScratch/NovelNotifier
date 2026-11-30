@@ -15,8 +15,10 @@ import java.io.File
  */
 object LocalTranslationStore {
 
+    /** Where the sidecars live: filesDir/local_translations, made on first use. */
     internal fun dir(context: Context) = File(context.filesDir, "local_translations").apply { mkdirs() }
 
+    /** A stored chapter's translation as it stands, hand corrections included; null when it has none. */
     fun get(context: Context, bookId: String, chapterIndex: Int): List<String>? =
         TranslationSidecar.get(dir(context), bookId, chapterIndex)
 
@@ -48,6 +50,7 @@ object LocalTranslationStore {
     fun clearEdit(context: Context, bookId: String, chapterIndex: Int, index: Int): List<String>? =
         TranslationSidecar.clearEdit(dir(context), bookId, chapterIndex, index)
 
+    /** Whether the book's chapter carries a translation. */
     fun has(context: Context, bookId: String, chapterIndex: Int): Boolean =
         TranslationSidecar.has(dir(context), bookId, chapterIndex)
 
@@ -55,6 +58,7 @@ object LocalTranslationStore {
     fun translatedCount(context: Context, bookId: String, chapterCount: Int): Int =
         TranslationSidecar.translatedCount(dir(context), bookId, chapterCount)
 
+    /** Forget every translation of a book — when it leaves the library. Nothing else is touched. */
     fun deleteBook(context: Context, bookId: String) {
         TranslationSidecar.deleteBook(dir(context), bookId)
     }

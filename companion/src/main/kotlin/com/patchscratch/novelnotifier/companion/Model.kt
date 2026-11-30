@@ -8,6 +8,7 @@ package com.patchscratch.novelnotifier.companion
 
 data class LibRef(val id: String, val name: String)
 
+/** GET /api/v1/status: the phone, its app, and its libraries. */
 data class DeviceStatus(
     val device: String,
     val appVersion: String,
@@ -16,8 +17,10 @@ data class DeviceStatus(
     val libraries: List<LibRef>
 )
 
+/** A shelf as the library reply carries it. */
 data class Shelf(val id: String, val name: String, val hidden: Boolean)
 
+/** One epub of a series; `linked` is a file left where it lives rather than copied in. */
 data class Volume(
     val id: String,
     val title: String,
@@ -28,6 +31,7 @@ data class Volume(
     val pos: Int
 )
 
+/** One series row: its auto-grouping key, its cover volume and its volumes in order. */
 data class SeriesRow(
     val id: String,
     val name: String,
@@ -42,6 +46,7 @@ data class SeriesRow(
     val lastAdded: Long get() = volumes.maxOfOrNull { it.addedAt } ?: 0L
 }
 
+/** GET /api/v1/library/<id>, parsed whole. */
 data class LibraryData(
     val library: LibRef,
     val shelves: List<Shelf>,
@@ -49,9 +54,11 @@ data class LibraryData(
     val assignments: Map<String, String>,
     val series: List<SeriesRow>
 ) {
+    /** The shelf a series sits on, or null when it is unshelved. */
     fun shelfOf(seriesId: String): Shelf? =
         assignments[seriesId]?.let { sid -> shelves.firstOrNull { it.id == sid } }
 
+    /** How many series the shelf holds. */
     fun countIn(shelfId: String): Int = assignments.values.count { it == shelfId }
 
     val unshelvedCount: Int get() = series.count { assignments[it.id] == null }

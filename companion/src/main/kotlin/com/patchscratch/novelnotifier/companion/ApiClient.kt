@@ -8,6 +8,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 
+/** A non-2xx answer from the phone, with its status; 0 when it never answered at all. */
 class ApiException(message: String, val status: Int = 0) : Exception(message)
 
 /**
@@ -71,6 +72,7 @@ class CompanionApi(baseUrl: String, private val token: String) {
         )
     }
 
+    /** GET /api/v1/library/<id>: the shelves, assignments, series and volumes every screen is drawn from. */
     fun library(id: String): LibraryData {
         val o = JSONObject(request("/api/v1/library/$id"))
         val shelves = o.optJSONArray("shelves").toObjList().map {
@@ -123,25 +125,31 @@ class CompanionApi(baseUrl: String, private val token: String) {
     fun shelfCreate(libraryId: String, name: String) =
         post("shelf/create", JSONObject().put("library", libraryId).put("name", name))
 
+    /** POST /api/v1/shelf/rename — a shelf's name; nothing moves. */
     fun shelfRename(libraryId: String, shelfId: String, name: String) =
         post("shelf/rename", JSONObject().put("library", libraryId)
             .put("shelfId", shelfId).put("name", name))
 
+    /** POST /api/v1/shelf/delete — the shelf goes, its series stay (unshelved). */
     fun shelfDelete(libraryId: String, shelfId: String) =
         post("shelf/delete", JSONObject().put("library", libraryId).put("shelfId", shelfId))
 
+    /** POST /api/v1/shelf/assign — move series onto a shelf, or off all shelves with null. */
     fun shelfAssign(libraryId: String, seriesIds: List<String>, shelfId: String?) =
         post("shelf/assign", JSONObject().put("library", libraryId)
             .put("seriesIds", org.json.JSONArray(seriesIds))
             .put("shelfId", shelfId ?: JSONObject.NULL))
 
+    /** POST /api/v1/series/rename — a series' name. */
     fun seriesRename(seriesId: String, name: String) =
         post("series/rename", JSONObject().put("seriesId", seriesId).put("name", name))
 
+    /** POST /api/v1/series/description — a series' description. */
     fun seriesSetDescription(seriesId: String, description: String) =
         post("series/description", JSONObject().put("seriesId", seriesId)
             .put("description", description))
 
+    /** POST /api/v1/series/merge — fold one series into another, same library only. */
     fun seriesMerge(fromId: String, toId: String) =
         post("series/merge", JSONObject().put("fromId", fromId).put("toId", toId))
 
@@ -151,24 +159,29 @@ class CompanionApi(baseUrl: String, private val token: String) {
         post("series/moveToLibrary", JSONObject().put("seriesId", seriesId)
             .put("toLibraryId", toLibraryId))
 
+    /** POST /api/v1/series/moveBook — a volume to another series, or out on its own with null. */
     fun moveBook(bookId: String, seriesId: String?) =
         post("series/moveBook", JSONObject().put("bookId", bookId)
             .put("seriesId", seriesId ?: JSONObject.NULL))
 
+    /** POST /api/v1/series/delete — remove a series from the library; trash=true moves its files to the Trash instead of leaving them. */
     fun seriesDelete(seriesId: String, trash: Boolean) =
         post("series/delete", JSONObject().put("seriesId", seriesId)
             .put("mode", if (trash) "trash" else "remove"))
 
+    /** POST /api/v1/book/meta — a volume's title, author or description. */
     fun bookMeta(bookId: String, title: String? = null, author: String? = null) =
         JSONObject().put("bookId", bookId).apply {
             title?.let { put("title", it) }
             author?.let { put("author", it) }
         }.let { post("book/meta", it) }
 
+    /** POST /api/v1/book/delete — remove a volume; trash=true moves its file to the Trash. */
     fun bookDelete(bookId: String, trash: Boolean) =
         post("book/delete", JSONObject().put("bookId", bookId)
             .put("mode", if (trash) "trash" else "remove"))
 
+    /** POST /api/v1/library/rename — a library's name. */
     fun libraryRename(libraryId: String, name: String) =
         post("library/rename", JSONObject().put("libraryId", libraryId).put("name", name))
 }

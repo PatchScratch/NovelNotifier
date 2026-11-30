@@ -73,6 +73,7 @@ object ReadiumEngine {
         return pub
     }
 
+    /** Close and drop a book's cached publication — when the book leaves the library, so nothing holds its file open. */
     fun forget(bookId: String) {
         runCatching { opened.remove(bookId)?.close() }
     }
@@ -118,6 +119,7 @@ object ReadiumEngine {
         }
     }
 
+    /** What one open-parse-close of a file yields at import: metadata, chapter titles, a cover. */
     data class ScanResult(val meta: Meta, val titles: List<String>, val cover: ByteArray?)
 
     /** Reading-order hrefs — Readium-resolved, always correct. */
@@ -168,6 +170,7 @@ object ReadiumEngine {
         val description: String
     )
 
+    /** The book's title-page fields, straight from the publication's metadata. */
     fun meta(pub: Publication): Meta = Meta(
         title = pub.metadata.title.orEmpty(),
         author = pub.metadata.authors.mapNotNull { it.name }.joinToString(", "),

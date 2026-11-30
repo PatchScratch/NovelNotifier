@@ -20,6 +20,7 @@ data class CompanionConfig(
     val baseUrl: String get() = "http://$host"
     val valid: Boolean get() = host.isNotBlank() && token.isNotBlank()
 
+    /** The config file's text — the pairing token in plain text, in a file that is the user's own. */
     fun toJson(): String = JSONObject()
         .put("host", host)
         .put("token", token)
@@ -32,6 +33,7 @@ data class CompanionConfig(
         private fun file(): File =
             File(System.getProperty("user.home"), ".novelnotifier-companion.json")
 
+        /** Read the config; the empty one when there is no file or it will not parse, never a crash at start. */
         fun load(): CompanionConfig {
             val f = file()
             if (!f.isFile) return CompanionConfig()
@@ -48,6 +50,7 @@ data class CompanionConfig(
             }.getOrDefault(CompanionConfig())
         }
 
+        /** Write it whole; a failure is swallowed — what is lost is a convenience, never work. */
         fun save(config: CompanionConfig) {
             runCatching { file().writeText(config.toJson()) }
         }

@@ -65,10 +65,16 @@ sealed interface Filter {
     data class Shelf(val id: String) : Filter
 }
 
+/** How the series list orders itself. */
 enum class SeriesSort(val label: String) {
     NAME("Name"), RECENT("Recently added"), VOLUMES("Volume count")
 }
 
+/**
+ * Everything the screens show, in snapshot state so that a change redraws.
+ * The phone is the source of truth: `api` and `status` null means "not
+ * paired", and the connect screen is what is shown.
+ */
 class AppState {
     var config by mutableStateOf(CompanionConfig.load())
     var api by mutableStateOf<CompanionApi?>(null)
@@ -179,6 +185,7 @@ object CoverCache {
     }
 }
 
+/** A cover from the memory cache, else from the phone; blank until it arrives. */
 @Composable
 fun CoverImage(api: CompanionApi?, bookId: String, modifier: Modifier = Modifier) {
     var bitmap by remember(bookId) { mutableStateOf<ImageBitmap?>(null) }
@@ -227,6 +234,7 @@ fun TextEditDialog(
     )
 }
 
+/** A yes/no dialog; with [danger] the confirming button says so. Nothing happens without the yes. */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -518,6 +526,7 @@ fun ScaleMenu(state: AppState, modifier: Modifier = Modifier) {
     }
 }
 
+/** The left rail: every shelf with its count, and the All / Unshelved filters. */
 @Composable
 fun ShelvesPane(state: AppState, width: Modifier) {
     val d = state.data ?: return
@@ -613,6 +622,7 @@ private fun FilterRow(label: String, selected: Boolean, modifier: Modifier = Mod
     }
 }
 
+/** Which of the phone's libraries is shown, and its rename. */
 @Composable
 fun LibraryMenu(state: AppState) {
     val st = state.status ?: return
@@ -651,6 +661,7 @@ fun LibraryMenu(state: AppState) {
     }
 }
 
+/** Fetch a library from the phone into the state, off the UI thread; a failure lands in the status line. */
 fun loadLibrary(state: AppState, id: String) {
     val api = state.api ?: return
     state.busy = true
@@ -675,6 +686,7 @@ fun loadLibrary(state: AppState, id: String) {
     }
 }
 
+/** The middle column: search, sort, the series rows and the selection bar. */
 @Composable
 fun SeriesListPane(state: AppState, modifier: Modifier) {
     val d = state.data ?: return
@@ -867,6 +879,7 @@ fun SeriesListPane(state: AppState, modifier: Modifier) {
     }
 }
 
+/** The right column: one series — its name, description, volumes, merge and delete. */
 @Composable
 fun DetailPane(state: AppState, modifier: Modifier) {
     val d = state.data ?: return
@@ -1081,6 +1094,7 @@ fun DetailPane(state: AppState, modifier: Modifier) {
     }
 }
 
+/** The merge suggestions: each pair with a rename-in-place ✎, and a confirm before any merge. */
 @Composable
 fun SuggestionsPanel(state: AppState, onDismiss: () -> Unit) {
     val d = state.data ?: return onDismiss()

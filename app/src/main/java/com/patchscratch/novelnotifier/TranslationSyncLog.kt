@@ -30,6 +30,7 @@ object TranslationSyncLog {
         cached ?: SyncJournal(File(context.filesDir, "sync/journal.jsonl")).also { cached = it }
     }
 
+    /** The journal itself, for the LAN API's pull (TranslationSyncService pages it). */
     fun journalOf(context: Context): SyncJournal = journal(context.applicationContext)
 
     /** This device's sync identity: random, stable, and never restored from a backup. */
@@ -41,9 +42,11 @@ object TranslationSyncLog {
         return id
     }
 
+    /** A site book's chapter changed; the series URL and chapter URL are its key. */
     fun site(context: Context, seriesUrl: String, chapterUrl: String, origin: String? = null) =
         note(context, origin, "site", SyncJournal.key("series" to seriesUrl, "chapter" to chapterUrl))
 
+    /** A library book's chapter changed, by the book's id on this device. */
     fun library(context: Context, bookId: String, chapterIndex: Int, origin: String? = null) =
         note(context, origin, "library", SyncJournal.key("book" to bookId, "chapter" to chapterIndex))
 

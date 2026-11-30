@@ -29,6 +29,7 @@ import org.json.JSONObject
  */
 object TranslationSync {
 
+    /** A chapter's translation as it travels: its paragraphs and their record. */
     data class Chapter(val paragraphs: List<String>, val meta: TranslationEdits.Meta)
 
     /** Lock file content and when it was last written (file mtime). */
@@ -176,6 +177,7 @@ object TranslationSync {
      */
     fun echoes(incoming: Chapter, merged: Chapter): Boolean = incoming.paragraphs == merged.paragraphs
 
+    /** The same for a lock file: as sent when the text is. */
     fun echoes(incoming: LockFile, merged: LockFile): Boolean = incoming.content == merged.content
 
     private fun LockRule.joinsLines(local: String, incoming: String): Boolean = when (this) {
@@ -219,6 +221,7 @@ object TranslationSync {
         .put("p", JSONArray(c.paragraphs))
         .put("m", c.meta.takeIf { it.recorded }?.let { TranslationEdits.metaToJsonObject(it) } ?: JSONObject())
 
+    /** Back again; an old payload without a record is plain machine output. */
     fun chapterFromJson(o: JSONObject): Chapter {
         val arr = o.optJSONArray("p") ?: JSONArray()
         val meta = o.optJSONObject("m")?.let { TranslationEdits.metaFromJsonObject(it) }

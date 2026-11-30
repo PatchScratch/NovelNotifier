@@ -26,6 +26,14 @@ import org.json.JSONObject
  */
 class TranslationSyncService(private val ctx: Context) {
 
+    /**
+         * One sync round. [caller] is the peer's client id — its own earlier
+         * changes are not handed back to it — and [body] the request JSON:
+         * {clientId, cursor, limit?, push:[change…]}. The reply is {cursor,
+         * more, applied, conflicts, skipped, changes}. Each pushed change is
+         * applied on its own: one that cannot be is reported under `skipped`
+         * and the rest go on.
+         */
     fun handle(caller: String, body: JSONObject): JSONObject {
         val cursor = body.optLong("cursor", 0L).coerceAtLeast(0L)
         val limit = body.optInt("limit", SyncJournal.PAGE).coerceIn(1, MAX_PAGE)
@@ -206,6 +214,7 @@ class TranslationSyncService(private val ctx: Context) {
         const val MAX_PAGE = 500
         val LOCK_FILES = setOf(XlateStack.PROMPT, XlateStack.GLOSSARY, XlateStack.VOICES)
 
+        /** How library series are told apart across devices: by name, trimmed and case-folded — their ids are this device's own. */
         fun normalize(name: String): String = name.trim().lowercase()
     }
 }
@@ -269,6 +278,7 @@ class LibraryFingerprints(
         /** -1 when the title carries no volume number. */
         fun volume(title: String): Int = LocalLibraryStore.volumeNumber(title).let { if (it == Int.MAX_VALUE) -1 else it }
 
+        /** The name a library book travels under between devices, as JSON: title, volume, chapter count and the stamped file size. */
         fun fingerprint(title: String, chapters: Int, bytes: Long, volumeOf: (String) -> Int = { volume(it) }): JSONObject =
             JSONObject().put("title", title).put("volume", volumeOf(title)).put("chapters", chapters).put("bytes", bytes)
     }
