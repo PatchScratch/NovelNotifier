@@ -48,7 +48,11 @@ no phone involved: **This computer's library** on the connect screen, or
   whole and at once. Nothing translates on the desktop yet; these are for
   the sync and the translator to come.
 - A chapter opens in a scroll reader with **Previous / Next**, and where
-  you left each volume is remembered.
+  you left each volume is remembered. A chapter the book has a translation
+  of shows it under each paragraph; click a translated paragraph to correct
+  it — the correction is marked and stands through later translations, the
+  phone's own rule (`TranslationSidecar`, shared). Translations arrive from
+  the phone with the sync; nothing translates on the desktop yet.
 - The index is `~/.novelnotifier-desktop/library.json`; the folder is kept
   in the companion's config.
 

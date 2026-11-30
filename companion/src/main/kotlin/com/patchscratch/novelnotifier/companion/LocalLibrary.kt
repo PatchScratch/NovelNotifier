@@ -6,7 +6,9 @@ import com.patchscratch.novelnotifier.Categories
 import com.patchscratch.novelnotifier.CategoryState
 import com.patchscratch.novelnotifier.EpubServing
 import com.patchscratch.novelnotifier.LibraryTitles
+import com.patchscratch.novelnotifier.SeriesNameIndex
 import com.patchscratch.novelnotifier.TranslationEdits
+import com.patchscratch.novelnotifier.TranslationSidecar
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -53,13 +55,19 @@ class LocalLibrary(private val home: File) {
     /**
      * A chapter as the reader shows it: its document, its paragraphs, and its
      * illustrations where they anchor — each before the paragraph the book
-     * places it before, as the phone's reader shows them.
+     * places it before, as the phone's reader shows them — and, when the
+     * book has a translation of it, that: paragraph for paragraph under the
+     * original, and which of them were corrected by hand.
      */
     data class Chapter(
         val href: String,
         val text: String,
         val paragraphs: List<String>,
-        val images: List<Pair<Int, ImageBitmap>>
+        val images: List<Pair<Int, ImageBitmap>>,
+        /** The translation, index for index with [paragraphs]; null when the chapter has none. */
+        val translation: List<String>? = null,
+        /** Per translated paragraph: whether a hand correction stands on it. */
+        val edited: List<Boolean> = emptyList()
     )
 
     /**
@@ -157,8 +165,47 @@ class LocalLibrary(private val home: File) {
             val bytes = EpubServing.bytesByHref(pub, ref.href) ?: return@mapNotNull null
             runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()?.let { ref.paragraph to it }
         }
-        Chapter(doc.href, doc.text, paragraphs, images)
+        // Its translation, when the book has one for this chapter, and which paragraphs carry a correction.
+        val id = sidecarId(book)
+        val translation = TranslationSidecar.get(translations, id, index)
+        val meta = translation?.let { TranslationSidecar.meta(translations, id, index) }
+        Chapter(doc.href, doc.text, paragraphs, images, translation, meta?.padded(translation.size)?.edited ?: emptyList())
     }
+
+    // --- the translation of a chapter ------------------------------------------
+    // The phone's sidecar store (TranslationSidecar, shared): one JSON file per
+    // book under home/translations, holding each translated chapter's
+    // paragraphs and the record of hand corrections. Nothing translates on
+    // the desktop yet — translations arrive with the sync (Batch 7d) — but a
+    // correction made here is kept by the same rule as on the phone: it
+    // stands until the paragraph is given back to the machine.
+
+    /** A book's sidecar is named by its path's hash — a path cannot be a file name. */
+    private fun sidecarId(book: Book): String = SeriesNameIndex.hashOf(book.path)
+
+    private val translations get() = File(home, "translations")
+
+    /**
+     * Store a chapter's machine translation, keeping every paragraph a hand
+     * corrected (TranslationEdits.merge) — the one way in, for a translator
+     * or a sync alike.
+     */
+    fun putTranslation(book: Book, index: Int, paragraphs: List<String>): TranslationEdits.Merged =
+        TranslationSidecar.putMerged(translations, sidecarId(book), index, paragraphs)
+
+    /** Correct paragraph [paragraph] of a translated chapter by hand. Null when the chapter has no translation. */
+    fun correctTranslation(book: Book, index: Int, paragraph: Int, text: String): List<String>? =
+        TranslationSidecar.edit(translations, sidecarId(book), index, paragraph, text)
+
+    /**
+     * Lift the mark on a corrected paragraph — "Use machine translation
+     * again". The text stays; only the next translation may replace it.
+     */
+    fun useMachineTranslationAgain(book: Book, index: Int, paragraph: Int): List<String>? =
+        TranslationSidecar.clearEdit(translations, sidecarId(book), index, paragraph)
+
+    /** The chapters of a book that carry a translation, in order. */
+    fun translatedChapters(book: Book): List<Int> = TranslationSidecar.chapters(translations, sidecarId(book))
 
     /**
      * The book's cover, scaled down once for a list; null when the book has

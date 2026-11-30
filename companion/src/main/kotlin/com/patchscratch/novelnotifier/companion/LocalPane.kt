@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -151,6 +153,7 @@ fun readLocalChapter(state: AppState, index: Int) {
     val book = state.localBook ?: return
     if (index !in state.localChapters.indices) return
     state.localIndex = index
+    state.localEditing = null
     inBackground(state, work = {
         val doc = state.local.chapter(book, index)
         state.local.markRead(book, index)
@@ -161,18 +164,29 @@ fun readLocalChapter(state: AppState, index: Int) {
     })
 }
 
+/**
+ * Change the open chapter's translation by [change] — a correction, or
+ * giving a paragraph back to the machine — off the UI thread, then show the
+ * chapter as it reads now.
+ */
+fun editLocalTranslation(state: AppState, change: (LocalLibrary, LocalLibrary.Book, Int) -> Unit) {
+    val book = state.localBook ?: return
+    val index = state.localIndex
+    inBackground(state, work = { change(state.local, book, index) }, then = { readLocalChapter(state, index) })
+}
+
 /** A chapter in reading order: each picture right before the paragraph the book anchors it to. */
 private sealed interface ReadingBlock {
     /** An illustration, before the paragraph the book anchors it to. */
     data class Picture(val bitmap: ImageBitmap) : ReadingBlock
-    /** A paragraph of the chapter's text. */
-    data class Paragraph(val text: String) : ReadingBlock
+    /** A paragraph of the chapter's text, with its translation under it when the book has one. */
+    data class Paragraph(val index: Int, val text: String, val translation: String?, val corrected: Boolean) : ReadingBlock
 }
 
 private fun readingBlocks(chapter: LocalLibrary.Chapter): List<ReadingBlock> = buildList {
     chapter.paragraphs.forEachIndexed { i, text ->
         chapter.images.filter { it.first == i }.forEach { add(ReadingBlock.Picture(it.second)) }
-        add(ReadingBlock.Paragraph(text))
+        add(ReadingBlock.Paragraph(i, text, chapter.translation?.getOrNull(i), chapter.edited.getOrNull(i) == true))
     }
     // A page of nothing but pictures — a cover page — shows them where they are anchored.
     if (chapter.paragraphs.isEmpty()) chapter.images.forEach { add(ReadingBlock.Picture(it.second)) }
@@ -583,10 +597,17 @@ fun LocalLibraryPane(state: AppState) {
                                         bitmap = block.bitmap, contentDescription = null, contentScale = ContentScale.Fit,
                                         modifier = Modifier.widthIn(max = room).heightIn(max = 640.dp).padding(bottom = 12.dp)
                                     )
-                                    is ReadingBlock.Paragraph -> Text(
-                                        block.text, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
-                                        modifier = Modifier.padding(bottom = 12.dp)
-                                    )
+                                    is ReadingBlock.Paragraph -> Column(Modifier.padding(bottom = 12.dp)) {
+                                        Text(block.text, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp))
+                                        // The translation under its paragraph, as the phone shows it; a click on it corrects it.
+                                        block.translation?.let { translated ->
+                                            Text(
+                                                translated, style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(top = 2.dp).clickable { state.localEditing = block.index }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -596,4 +617,71 @@ fun LocalLibraryPane(state: AppState) {
         }
     }
     if (state.localLocksOpen) LocalLockFilesEditor(state)
+    state.localEditing?.let { CorrectTranslationDialog(state, it) }
+}
+
+/**
+ * Correct one translated paragraph: the phone's dialog. The original sits
+ * above the field for reference; what is saved is marked as a hand edit and
+ * stands through every later translation. "Use machine translation again"
+ * lifts that mark, so the next translation may replace the paragraph.
+ */
+@Composable
+private fun CorrectTranslationDialog(state: AppState, paragraph: Int) {
+    val doc = state.localDoc ?: return
+    val original = doc.paragraphs.getOrNull(paragraph).orEmpty()
+    val corrected = doc.edited.getOrNull(paragraph) == true
+    var text by remember(doc, paragraph) { mutableStateOf(doc.translation?.getOrNull(paragraph).orEmpty()) }
+    AlertDialog(
+        onDismissRequest = { state.localEditing = null },
+        title = { Text("Correct translation") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (original.isNotBlank()) {
+                    Text(
+                        original, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 6, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                }
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it },
+                    label = { Text("Your translation") },
+                    minLines = 3, maxLines = 12, modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Saved corrections are kept when this chapter is translated again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                if (corrected) {
+                    TextButton(
+                        onClick = {
+                            state.localEditing = null
+                            editLocalTranslation(state) { library, book, index -> library.useMachineTranslationAgain(book, index, paragraph) }
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) { Text("Use machine translation again") }
+                    // Lifting the mark changes nothing on screen yet — say so.
+                    Text(
+                        "Your correction stays until the chapter is next translated.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    state.localEditing = null
+                    editLocalTranslation(state) { library, book, index -> library.correctTranslation(book, index, paragraph, text) }
+                },
+                enabled = text.isNotBlank()
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = { state.localEditing = null }) { Text("Cancel") } }
+    )
 }

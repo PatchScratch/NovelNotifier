@@ -286,4 +286,39 @@ class LocalLibraryTest {
         assertEquals(2, unshelved(series, after))
         assertEquals(setOf("86", "Slayers"), seriesUnder(Filter.Unshelved, series, after).map { it.name }.toSet())
     }
+
+    @Test
+    fun aTranslationShowsUnderItsParagraphsAndACorrectionStands() = runBlocking {
+        val folder = temporaryFolder.newFolder("books")
+        writeEpub(File(folder, "book.epub"), "A Book", "")
+        val home = temporaryFolder.newFolder("home")
+        val library = LocalLibrary(home)
+        val book = library.scan(folder).added.single()
+
+        // nothing translated: the chapter has no translation, and there is nothing to correct
+        assertNull(library.chapter(book, 0)!!.translation)
+        assertNull(library.correctTranslation(book, 0, 0, "edited"))
+        assertTrue(library.translatedChapters(book).isEmpty())
+
+        // a chapter's machine translation, as a translator or a sync stores it
+        library.putTranslation(book, 0, listOf("First paragraph.", "Second one."))
+        val chapter = library.chapter(book, 0)!!
+        assertEquals(listOf("First paragraph.", "Second one."), chapter.translation)
+        assertEquals(listOf(false, false), chapter.edited)
+        assertEquals(listOf(0), library.translatedChapters(book))
+        assertNull(library.chapter(book, 1)!!.translation)
+
+        // a hand correction is marked, and the next translation keeps it
+        library.correctTranslation(book, 0, 1, "Second paragraph, corrected.")
+        library.putTranslation(book, 0, listOf("First paragraph, anew.", "Second one, anew."))
+        val again = LocalLibrary(home).chapter(book, 0)!!
+        assertEquals(listOf("First paragraph, anew.", "Second paragraph, corrected."), again.translation)
+        assertEquals(listOf(false, true), again.edited)
+
+        // given back to the machine: the text stays, the mark goes
+        library.useMachineTranslationAgain(book, 0, 1)
+        val lifted = library.chapter(book, 0)!!
+        assertEquals(listOf(false, false), lifted.edited)
+        assertEquals("Second paragraph, corrected.", lifted.translation!![1])
+    }
 }

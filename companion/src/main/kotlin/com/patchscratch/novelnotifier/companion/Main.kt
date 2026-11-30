@@ -112,6 +112,8 @@ class AppState {
     var localLocksOpen by mutableStateOf(false)
     var localLocksFor by mutableStateOf<LocalLibrary.Series?>(null)
     val localLocks by lazy { LocalLockFiles(File(System.getProperty("user.home"), ".novelnotifier-desktop")) }
+    // The translated paragraph being corrected, in the open chapter; null when no dialog is up.
+    var localEditing by mutableStateOf<Int?>(null)
 }
 
 /** Series currently visible under filter+query+sort (pure in-memory). */
