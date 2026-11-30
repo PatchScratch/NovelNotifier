@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -101,10 +102,21 @@ class MainActivity : FragmentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    NovelApp(
-                        onThemeChange = { themeMode = it },
-                        onCustomThemeReady = { customTheme = it }
-                    )
+                    // What the shared screens read (Batch 7f): the files root,
+                    // the app's key/value store and the site-info translator —
+                    // the same files, store and engine they reached themselves
+                    // before they moved into the shared module.
+                    val prefs = getSharedPreferences("novel_prefs", MODE_PRIVATE)
+                    CompositionLocalProvider(
+                        LocalFiles provides filesDir,
+                        LocalPrefs provides prefs.store,
+                        LocalInfoTranslation provides AndroidInfoTranslation(this)
+                    ) {
+                        NovelApp(
+                            onThemeChange = { themeMode = it },
+                            onCustomThemeReady = { customTheme = it }
+                        )
+                    }
                 }
             }
         }

@@ -3,7 +3,6 @@ package com.patchscratch.novelnotifier
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,17 +21,13 @@ import androidx.compose.ui.platform.LocalContext
  */
 object NsfwFilter {
 
-    /**
-     * NU titles that live in any hidden reading list (from the snapshot's
-     * reverse index). Pure so tests can drive it with a fake map.
-     */
+    // The NU rules live in the shared module since Batch 7f (the NU list
+    // screen renders there); these hand the call on, so no caller changed.
     fun hiddenNuTitles(novelsByList: Map<String, List<Novel>>, hiddenListIds: Set<String>): Set<String> =
-        if (hiddenListIds.isEmpty()) emptySet()
-        else hiddenListIds.flatMap { id -> novelsByList[id].orEmpty().map { it.title } }.toSet()
+        com.patchscratch.novelnotifier.hiddenNuTitles(novelsByList, hiddenListIds)
 
     fun filterNu(novels: List<Novel>, hiddenTitles: Set<String>, unlocked: Boolean): List<Novel> =
-        if (unlocked || hiddenTitles.isEmpty()) novels
-        else novels.filter { it.title !in hiddenTitles }
+        com.patchscratch.novelnotifier.filterNu(novels, hiddenTitles, unlocked)
 
     fun filterSyosetu(bookmarks: List<SyosetuBookmark>, hiddenCats: Set<String>, unlocked: Boolean): List<SyosetuBookmark> =
         if (unlocked || hiddenCats.isEmpty()) bookmarks
@@ -57,23 +52,6 @@ object NsfwFilter {
         else works.filter { it.id !in hiddenWorkIds }
 }
 
-/**
- * Drawer row for every site home. Always visible in both modes — the row
- * itself must not leak what is hidden, only that hiding exists.
- */
-@Composable
-fun NsfwToggleRow(unlocked: Boolean, onToggle: () -> Unit) {
-    NavigationDrawerItem(
-        label = {
-            Text(
-                if (unlocked) t("Hide hidden (18+)  🙈", "非表示にする（18禁）  🙈")
-                else t("Reveal hidden (18+)  🔒", "非表示を表示（18禁）  🔒")
-            )
-        },
-        selected = false,
-        onClick = onToggle
-    )
-}
 
 /**
  * Shown when the unlock attempt finds no lockscreen credential at all:
