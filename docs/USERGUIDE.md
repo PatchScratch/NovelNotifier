@@ -44,7 +44,7 @@ Open the drawer and tap the site chip (📖 Syosetu / Kakuyomu / AlphaPolis). Ea
 
 - **Discover (★)** — rankings and advanced search; the R18 sister sites sit behind an 18+ gate in settings.
 - **Login** (drawer) syncs your bookmarks/follows from the site. Long-press any tile to move it between the site's own categories.
-- Notifications for followed works run in the same background check as NU.
+- Notifications for followed works (Syosetu and Kakuyomu) run in the same background check as NU; AlphaPolis has none today.
 
 ## Reading chapters
 
@@ -82,6 +82,10 @@ The Local Library lives in the same drawer, as its own "sites": create as many l
 
 **Keeping it healthy**: the app watches for duplicates (the same file linked twice, re-saved copies under slightly different names) and for dead links (files you moved or deleted — the drawer grows a "🧹 N missing files — clean up…" row). Cleanup is always one explicit tap.
 
+**Deleting is trash-first**: removing a book or a series (its ⋮ menu, or multi-select → Delete) asks **Move to Trash** or **Remove only** — neither destroys a file from the library screens. *Remove only* forgets the book and leaves every file where it is; *Move to Trash* puts the ePub into a `.Trash` folder beside it. Settings → **Trash** shows how much is in there, and **Empty Trash**, behind a confirmation, is the only thing that deletes for good. A book whose file the app cannot move (a single linked file, for instance, which holds only a read permission) stays where it is and stays in the library — the message says how many.
+
+**Storage locations**: a library keeps its books in app storage or in a folder of your own — an SD card, for instance. Drawer → **Storage location…** picks it; books imported (copied) from then on go there, and books already in the library stay where they are. Each location keeps its own Trash.
+
 ## Translating
 
 Bring your own key (Settings → Translation); everything below uses it.
@@ -96,7 +100,14 @@ Translations are stored inside the app as sidecars — your ePub files are never
 
 ## Read aloud (TTS)
 
-In the reader, ▶ starts read-aloud. Three engines (Settings): the **system TTS** (zero download, reads Japanese), **Kokoro** (offline neural English), or a cloud voice through your key. The control bar does play/pause, paragraph skip, tap-a-paragraph to jump there, a live speed slider, and a sleep timer. Headset buttons control it too.
+In the reader, ⋮ → **Speak chapter** starts read-aloud. Three engines (Settings): the **system TTS** (zero download, reads Japanese), **Kokoro** (offline neural English), or a cloud voice through your key. While it plays, a panel sits under the text:
+
+- **Volume**, **Tone** and **Speed** sliders — each applies when you let go.
+- Transport buttons: stop, previous / next page, previous / next sentence, play/pause, and a cog that opens Android's own TTS settings (engine, language). Tapping a paragraph still jumps straight to it.
+- A bedtime button for the sleep timer — *Stop TTS after* N minutes — with a cog that decides what happens at zero: **Pause (position survives)** or **Stop**.
+- **☰** opens the read-aloud settings: *Divide content by* (comma, period, paragraph or page), the speaking interval between chunks, **Show confirmation before speak**, **TTS chars filters** (find → replace regular expressions applied to the text before it is spoken), and a switch that keeps the playback from other apps.
+
+A media notification with lockscreen controls plays along, and headset buttons control it too.
 
 ## Organizing
 

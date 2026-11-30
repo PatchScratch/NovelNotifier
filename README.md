@@ -2,9 +2,9 @@
 
 [English](README.md) · [日本語](README.ja.md) · **[User guide](docs/USERGUIDE.md)** — a plain-language walkthrough of every feature.
 
-An Android app for reading web novels: follow your [Novel Updates](https://www.novelupdates.com) reading lists (covers, unread counts, chapter alerts, mark-as-read), and discover/read/download from the Japanese webnovel sites [Syosetu (なろう)](https://syosetu.com) and [Kakuyomu (カクヨム)](https://kakuyomu.jp) — rankings, search, in-app reading, and offline ePub building across all three.
+An Android app for reading web novels: follow your [Novel Updates](https://www.novelupdates.com) reading lists (covers, unread counts, chapter alerts, mark-as-read), and discover/read/download from the Japanese webnovel sites [Syosetu (なろう)](https://syosetu.com), [Kakuyomu (カクヨム)](https://kakuyomu.jp) and [AlphaPolis (アルファポリス)](https://www.alphapolis.co.jp) — rankings, search, in-app reading, and offline ePub building across all three.
 
-This is a clean-room, from-scratch replacement for the abandoned *"Notifications for Novel Updates"* app (last released 2019, no longer functional). Novel Updates has no public API, so its side reads the site the way a logged-in browser does — through embedded WebViews with your own session — and writes changes back (mark-as-read, change list) exactly as the website does. The Japanese sites instead use their official/open APIs (Syosetu's documented JSON API; Kakuyomu's open GraphQL endpoint), so no scraping is involved there.
+This is a clean-room, from-scratch replacement for the abandoned *"Notifications for Novel Updates"* app (last released 2019, no longer functional). Novel Updates has no public API, so its side reads the site the way a logged-in browser does — through embedded WebViews with your own session — and writes changes back (mark-as-read, change list) exactly as the website does. Syosetu and Kakuyomu are served through their official/open APIs (Syosetu's documented JSON API; Kakuyomu's open GraphQL endpoint), so no scraping is involved there; AlphaPolis has no such API, so the app reads its chapters the way the site's own viewer does — public ones without an account, the ones your account has unlocked with its session, after a login in the visible in-app browser.
 
 ## Install
 
@@ -25,15 +25,15 @@ Grab the latest `NovelNotifier-v<version>.apk` from [Releases](https://github.co
 - **Series pages** — INFO + full RELEASES table, next-chapter card; mark-as-read and change-list write back to the site exactly as the website does.
 - **First-run onboarding** — sizes your library, estimates the download, and lets you mark 1–3 priority lists so their chapters arrive first.
 
-### Japanese sites: Syosetu and Kakuyomu
-Each site is its own workspace (hamburger → site chips), served by official/open APIs — no scraping — and every site follows the same design language: the series page, the unread badges, the sort modes and the notifications are the NU model, everywhere.
+### Japanese sites: Syosetu, Kakuyomu and AlphaPolis
+Each site is its own workspace (hamburger → site chips), and every site follows the same design language: the series page, the unread badges and the sort modes are the NU model, everywhere.
 
-- **The same series page on every site** — INFO / RELEASES tabs, a Next Chapter card with READ CHAPTER and MARK AS READ, description/genres/tags with the translated line beneath, per-series notification toggle, group/category picker in the CHANGE LIST spot. One shared template renders all of it; sites only supply data and their site's own write-back rules (NU's reading-list marker, Syosetu's しおり, Kakuyomu's reading history).
-- **Unread badges everywhere** — reading position is tracked per site (NU's last-read, Syosetu しおり, Kakuyomu reading history) and drives tile badges, "read ep N" lines, the four sort modes, and Next Chapter — exactly like the NU home.
+- **The same series page on every site** — INFO / RELEASES tabs, a Next Chapter card with READ CHAPTER and MARK AS READ, description/genres/tags with the translated line beneath, per-series notification toggle, group/category picker in the CHANGE LIST spot. One shared template renders all of it; sites only supply data and their site's own write-back rules (NU's reading-list marker, Syosetu's しおり, Kakuyomu's reading history; AlphaPolis keeps the position on the device).
+- **Unread badges everywhere** — reading position is tracked per site (NU's last-read, Syosetu しおり, Kakuyomu reading history, AlphaPolis on the device) and drives tile badges, "read ep N" lines, the four sort modes, and Next Chapter — exactly like the NU home.
 - **Discover** — rankings, advanced search (full yomou parity on Syosetu), and the R18 sister sites behind an 18+ gate.
 - **Machine-translated browsing** — ranking titles, synopses and tags show a dimmed English line under the Japanese (free on-device ML Kit, cached forever; or via your own AI key). Translation settings apply to the Japanese sites only.
-- **Bookmarks** — Syosetu login syncs your bookmark library with your renamed 分類 categories in the drawer; long-press any tile (or the series page) to **move it between categories or remove it** — written back to the site, NU-style. Kakuyomu login syncs follows (site is master) with client-side folders for grouping.
-- **Update notifications on every site** — Syosetu via the authors' public Atom feeds, Kakuyomu by polling your follows' update stamps through its open GraphQL; both run in the same background check as NU, and hidden categories never notify.
+- **Bookmarks** — Syosetu login syncs your bookmark library with your renamed 分類 categories in the drawer; long-press any tile (or the series page) to **move it between categories or remove it** — written back to the site, NU-style. Kakuyomu login syncs follows (site is master) with client-side folders for grouping; AlphaPolis login syncs your favorites the same way, with client-side categories.
+- **Update notifications** — Syosetu via the authors' public Atom feeds, Kakuyomu by polling your follows' update stamps through its open GraphQL; both run in the same background check as NU, and hidden categories never notify. AlphaPolis has no notifications today.
 - **Fast series pages** — synopsis and chapter list cache on-device; re-entering a series is instant, and refreshes only happen when a new episode actually lands.
 
 ### Reading & offline
@@ -41,7 +41,7 @@ Each site is its own workspace (hamburger → site chips), served by official/op
 - **Paged epub reading** — local-library books open ⋮ → *Paged view (epub)* as real horizontal pages through the Readium navigator: swipe to turn, your theme and font applied, chapters one tap away. The scroll text view stays for translation work.
 - **Offline-first reading** — the reader serves the stored copy of a chapter by default: instant opens, zero network, no site contact. Chapters not yet stored fetch once and save themselves; a ⋮ toggle switches the whole reader to always-online, and **Re-download chapter** refreshes a stored chapter in place (a translator's update) without losing its translation. Chapters route to their translator's page directly whenever the real address is known — the redirect chain through Novel Updates is skipped entirely.
 - **Offline library as standard ePubs** — every chapter you read is stored automatically and opens instantly with no network (cached tables of contents keep the chapter lists reachable offline too). Want the whole series up front? Opt in per series and bulk-download it (survives screen-off; the queue survives reboots). Books export/share to any e-reader. Storage stays yours — nothing bulk-downloads without your say-so.
-- **Read aloud** — three engines (Android system TTS, zero download, reads Japanese natively; Kokoro offline neural English; or a cloud TTS through your own key) with a Voice Aloud-style control bar: play/pause, paragraph skip, tap-a-paragraph to jump, a live speed slider (0.5–2.5×), a sleep timer that pauses at the deadline, and a media-style notification with lockscreen controls.
+- **Read aloud** — three engines (Android system TTS, zero download, reads Japanese natively; Kokoro offline neural English; or a cloud TTS through your own key). Text is divided into chunks by comma, period, paragraph or page; a Moon+-style panel has volume, tone and speed sliders and previous / next sentence and page jumps; its ☰ opens a settings sheet with a sleep timer (pause or stop at the end), text filters applied before speaking, and an optional confirmation before reading starts. A media notification with lockscreen controls plays along.
 - **Long-press Japanese dictionary** — tap-and-hold any word in the reader for its reading, part of speech and JMdict senses. Fully offline (built-in Kuromoji tokenizer + a 499k-entry JMdict; ~80MB unpacked once on first enable).
 
 ### Local Library — your own ePubs (v3.0)
@@ -54,6 +54,8 @@ A whole offline library that sits beside the sites with the same design language
 - **AI translation of your books** — through your own key: translate a series' title & description (shown dimmed beneath the original), translate the volume you're reading chapter-by-chapter in the reader, or bulk-translate every chapter of every volume from the series menu — resumable, with live progress. Translations live as sidecars; the epub files are never modified.
 - **Self-maintaining** — a background pass finds duplicate entries (same file linked twice, re-rips under slightly different names) and dead links (moved/deleted files) and offers one-tap cleanup; shelf assignments and the whole library index ride backups.
 - **Multi-select** — long-press a series to start a selection; batch move to a shelf, merge into another series, or delete.
+- **Trash-first deleting** — removing a book or series offers *Move to Trash* or *Remove only*; nothing is destroyed from the library screens. Each storage location keeps its own Trash (its size shows in Settings), and *Empty Trash*, behind a confirmation, is the only permanent delete. A book whose file cannot be moved stays where it is.
+- **Storage locations** — a library keeps its books in app storage or in a folder of your own — an SD card, for instance (drawer → *Storage location…*).
 
 ### AI translation & covers (bring your own key)
 - **Chapter translation** through any OpenAI-compatible endpoint (OpenRouter, OpenAI, a local server): English renders under each Japanese paragraph and is stored inside the offline ePub. Translate one chapter, or **Translate all stored** for the whole book.
@@ -254,7 +256,8 @@ typography better. The prompt is yours to customise. Series info
 Planned next: site consistency polish, visual polish, and then the wider
 Japanese webnovel sites. On the desktop, the companion is growing into a
 standalone app — its own library, the same translation and lock-file editors,
-two-way sync, an embedded browser.
+two-way sync, an embedded browser. The steps, and what is already in place,
+are in [ROADMAP.md](ROADMAP.md).
 
 Parsing hazard to remember: NU hides decoy chapter links with CSS — randomized class names, zero-opacity text, and JS-injected traps — so reader extraction filters by *computed* styles (`getComputedStyle` in the WebView: visible, non-hidden, opacity > 0), never by element presence alone.
 
