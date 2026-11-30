@@ -1,0 +1,14 @@
+NovelNotifier 3.3 — trash-first file management, read aloud reworked, corrections that stick.
+
+• File management is trash-first: deleting a book or series from the library offers "Move to Trash" or "Remove only" — nothing is destroyed from the library screens. Every storage location keeps its own Trash, Settings shows its size, and "Empty Trash" (behind a confirmation) is the only permanent delete. A book whose file cannot be moved stays where it is, and in the index.
+• A library can keep its books in app storage or in a folder of your own — an SD card, for example (drawer → "Storage location…").
+• Read aloud, reworked: the text is divided into chunks by comma, period, paragraph or page; a control panel with volume, tone and speed sliders; previous / next sentence and page jumps; a sleep timer that pauses or stops; text filters applied before speaking; an optional confirmation before it starts.
+• Correct any AI translation: tap a translated paragraph to edit it. Your wording survives re-translating and re-downloading — for site chapters and for your own books — and "Use machine translation again" hands the paragraph back.
+• Translation files from the series page: ⋮ → "Translation files…" on Syosetu, Kakuyomu and AlphaPolis series and on a library series page opens the prompt, glossary and voices without going through the reader.
+• Bookmarks that keep in step: an expired Syosetu session is recognised and says so, AlphaPolis favorites sync on every start and after login, and Syosetu's two-step sign-in completes.
+• Syosetu's renewed chapter pages extract again, and a page that cannot be extracted says in the log which stage failed.
+• Library fixes: a table-of-contents heading is no longer listed as a chapter that cannot open, chapter titles show "&" properly, stored chapters are written whole-or-nothing, and a rewrite keeps its illustrations.
+• Backup fixes: a restore no longer writes a blank index (the cause of October's index loss), a full destination no longer leaves a corrupt backup, and library translations that carry a correction ride along.
+• The reader no longer goes black on an empty or unreachable chapter list — it offers re-linking the folder — and a restore that finds more books on the device than in the backup can keep them.
+• Novel Updates gets the AI cover button and the "AI (covers & speech)" settings card, as the Japanese sites have.
+• Desktop companion (pre-release): Settings → "Desktop companion" lets the companion app on your computer manage the library over your home network — shelves, series, volume moves and merge suggestions. Translations can be synced from the phone; the companion's side of that sync is still in development.
