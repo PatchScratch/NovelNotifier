@@ -109,7 +109,7 @@ class AppState {
 
     // Batch 7: the desktop's own library, which needs no phone. Its index
     // lives under the home directory; the books stay where they are.
-    var localView by mutableStateOf(false)
+    var localView by mutableStateOf(System.getProperty("novelnotifier.startView") == "library")
     var localSeries by mutableStateOf<List<LocalLibrary.Series>>(emptyList())
     var localSeriesPicked by mutableStateOf<LocalLibrary.Series?>(null)
     // A series of several volumes, before one is picked: its volumes are listed.
@@ -138,7 +138,9 @@ class AppState {
     val web: JcefPlatform by lazy { JcefPlatform(browser) }
     // Novel Updates on this computer (Batch 7f): the shared NU screens over this
     // computer's store, files and holders, in the engine's cookie jar.
-    var nuView by mutableStateOf(false)
+    // A verification launch can start in a view of its own (-Dnovelnotifier.startView=library|nu),
+    // which never shows the connect screen and its token.
+    var nuView by mutableStateOf(System.getProperty("novelnotifier.startView") == "nu")
     val desktopHome = File(System.getProperty("user.home"), ".novelnotifier-desktop")
     val nuPrefs: KeyValueStore by lazy { JsonPrefs(File(desktopHome, "prefs.json")) }
     val nu: NuHolders by lazy { NuHolders(nuPrefs, desktopHome, DesktopNuHost()) }
@@ -1284,7 +1286,7 @@ fun App(state: AppState) {
                 return@CompositionLocalProvider
             }
             Box(Modifier.fillMaxSize()) {
-                AppBody(state)
+                AppBody(state, browserState is BrowserState.Ready)
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
             }
         }
@@ -1293,10 +1295,12 @@ fun App(state: AppState) {
 
 /** The screens; the browser banner sits over them at the bottom. */
 @Composable
-private fun AppBody(state: AppState) {
-    // Novel Updates: its own workspace, like the computer's library.
+private fun AppBody(state: AppState, browserReady: Boolean) {
+    // Novel Updates: its own workspace, like the computer's library. Nothing of it composes
+    // before Chromium is up — its first composition scrapes, and there is no browser to scrape
+    // with until then (the phone's WebView is always there; the desktop's is not).
     if (state.nuView) {
-        NuPane(state)
+        if (browserReady) NuPane(state) else Text("Bringing up the browser…", Modifier.padding(24.dp))
         return
     }
     // The desktop's own library stands on its own — with or without a phone.
