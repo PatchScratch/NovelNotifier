@@ -101,7 +101,8 @@ internal fun PaintedPage(page: VisiblePage, modifier: Modifier = Modifier) {
     // Known to the session before the first load, which the screen's own effect starts before this runs.
     remember(session, density) { session.plannedScale = density; true }
     // The page's own scale: the UI's density when its viewport is emulated to it, 1 when it is not
-    // (a page kept un-emulated lays out at 100% however large the box) — pointer places are divided by it.
+    // (an un-emulated page lays out at 100% however large the box — every page, for now) — pointer
+    // places are divided by it.
     val pageScale = if (session.emulated) density else 1f
     var onScreen by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val focus = remember { FocusRequester() }

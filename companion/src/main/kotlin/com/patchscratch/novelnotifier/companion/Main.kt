@@ -1265,10 +1265,7 @@ fun App(state: AppState) {
         // and is made again now that it can go somewhere.
         val paintedPageFactory = remember(browserState) {
             { key: Any? ->
-                if (browserState is BrowserState.Ready) state.web.newPaintedSession().also { page ->
-                    // Cloudflare's pane is shown as the engine is, with nothing emulated at any density.
-                    if (key is com.patchscratch.novelnotifier.SiteClient.CfChallenge) (page as? JcefSession)?.emulated = false
-                } else NowherePage()
+                if (browserState is BrowserState.Ready) state.web.newPaintedSession() else NowherePage()
             }
         }
         CompositionLocalProvider(

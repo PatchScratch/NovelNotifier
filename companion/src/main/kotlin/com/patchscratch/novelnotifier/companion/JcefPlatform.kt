@@ -119,12 +119,15 @@ internal class JcefSession(
     @Volatile internal var metricsApplied = false
 
     /**
-     * False for a page that must not be emulated whatever the density —
-     * Cloudflare's check: the one configuration it has let through is the
-     * engine's own with nothing emulated. Such a page is drawn at 100% and
-     * scaled up by Compose instead.
+     * Whether a page's viewport is emulated to the UI's density. False by
+     * default (2026-12-01): Novel Updates let Cloudflare's check through
+     * once more — on a fresh profile, with the engine's own identity and
+     * nothing emulated — after looping on everything emulated, and the site's
+     * pages are the only ones on screen. So every page reads at 100% under
+     * a larger UI for now; emulating a page again is a line here, once a
+     * page's scale can be had without DevTools in the loop.
      */
-    @Volatile internal var emulated: Boolean = true
+    @Volatile internal var emulated: Boolean = false
 
     /** Whether a load is under way. */
     internal val isLoading: Boolean get() = loading
