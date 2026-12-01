@@ -29,6 +29,8 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.nativeKeyLocation
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
@@ -84,7 +86,7 @@ internal fun PaintedPage(page: VisiblePage, modifier: Modifier = Modifier) {
     val session = page as? JcefSession
     if (session == null) {
         Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-            Text("This page is not one this app can show.", modifier = Modifier.fillMaxSize())
+            Text("The browser is not up yet — a moment.", modifier = Modifier.fillMaxSize())
         }
         return
     }
@@ -147,6 +149,10 @@ internal class CanvasHost(private val browser: org.cef.browser.CefBrowser) {
             w.type = Window.Type.POPUP
             w.setFocusableWindowState(false)
             w.layout = BorderLayout()
+            // The canvas must never hold the keyboard focus: keys belong to the app's window,
+            // which hands them to the page through DevTools. A focusable canvas in a showing
+            // window takes them for itself, and nothing the user types reaches Compose.
+            (browser.uiComponent as? java.awt.Component)?.isFocusable = false
             w.add(browser.uiComponent, BorderLayout.CENTER)
             window = w
         }
@@ -182,8 +188,10 @@ internal fun JcefSession.fit(host: CanvasHost, width: Int, height: Int, density:
     SwingUtilities.invokeLater {
         host.fit(width, height)
         devtools("Emulation.setDeviceMetricsOverride", params)
-        // The page behaves as focused: nothing gives an off-screen browser the OS focus.
+        // The page behaves as focused: nothing gives an off-screen browser the OS focus. The
+        // browser's own focus matters too: keys go to the focused widget, and this is how JCEF is told.
         devtools("Emulation.setFocusEmulationEnabled", """{"enabled":true}""")
+        runCatching { browser.setFocus(true) }
     }
 }
 
@@ -259,17 +267,20 @@ private fun JcefSession.mouse(type: String, x: Float, y: Float, button: String, 
 // ---- keys ---------------------------------------------------------------------------------
 
 /**
- * Compose's key events to the page. A printable key goes as text with its
- * key down; Enter as a newline; Tab and the named keys as the key alone, so
- * the page's own handling (focus moves, shortcuts) runs. A paste is done by
- * hand — the app reads the clipboard and inserts it — since the browser may
- * not read it itself. Composition (IME) is not carried: a Japanese input on
- * the desktop does not reach the page yet.
+ * Compose's key events to the page. A character key goes as text with its
+ * key down; Enter as a newline; Tab and the other named keys as the key
+ * alone, so the page's own handling (focus moves, shortcuts) runs — the
+ * modifiers' code point is not text. A paste is done by hand — the app
+ * reads the clipboard and inserts it — since the browser may not read it
+ * itself. Composition (IME) is not carried: a Japanese input on the
+ * desktop does not reach the page yet.
  */
 internal fun JcefSession.key(event: KeyEvent): Boolean {
     if (event.type != KeyEventType.KeyDown && event.type != KeyEventType.KeyUp) return false
-    val native = event.nativeKeyEvent as? java.awt.event.KeyEvent ?: return false
-    val code = native.keyCode
+    // Compose's own view of the event (its native one is internal): a key carries its native
+    // code and side, which here are AWT's; the modifiers come from the event's flags.
+    val code = event.key.nativeKeyCode
+    if (code == 0) return false
     val down = event.type == KeyEventType.KeyDown
     val ctrl = event.isCtrlPressed || event.isMetaPressed
     val shift = event.isShiftPressed
@@ -277,8 +288,14 @@ internal fun JcefSession.key(event: KeyEvent): Boolean {
         clipboardText()?.let { devtools("Input.insertText", org.json.JSONObject().put("text", it).toString()) }
         return true
     }
-    val named = domKey(code, native.keyLocation)
-    val typed: String? = if (!down || ctrl) null else typedText(event, code)
+    val named = domKey(code, event.key.nativeKeyLocation)
+    // Only a character key types: a modifier's code point is 0xFFFF, which is not text.
+    val typed: String? = if (!down || ctrl) null else when {
+        code == VK_ENTER -> "\r"
+        code == java.awt.event.KeyEvent.VK_SPACE -> " "
+        named != null -> null
+        else -> typedText(event, code)
+    }
     val keyName = when {
         named != null -> named.second
         // A letter under Ctrl is named by the key, not by the control character the event carries
@@ -302,11 +319,10 @@ internal fun JcefSession.key(event: KeyEvent): Boolean {
     return true
 }
 
-/** The text a key down types: what the event says, for a printable character; a newline for Enter. */
+/** The text a character key types: what the event says, for a printable character. */
 private fun typedText(event: KeyEvent, code: Int): String? {
-    if (code == VK_ENTER) return "\r"
     val point = event.utf16CodePoint
-    return if (point >= 0x20 && point != 0x7F) String(Character.toChars(point)) else null
+    return if (point >= 0x20 && point != 0x7F && point != 0xFFFF) String(Character.toChars(point)) else null
 }
 
 /** Windows' virtual-key code for an AWT one: the same, but Enter and Delete. */

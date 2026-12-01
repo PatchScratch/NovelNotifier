@@ -74,6 +74,14 @@ tasks.register<JavaExec>("browserCheck") {
     jvmArgs(JCEF_JVM_ARGS)
 }
 
+// The application's runtime classpath, for launching the app by hand against a
+// scratch home without Gradle inheriting that home (a build run with
+// -Duser.home elsewhere loses mavenLocal):
+//   ./gradlew -q printRuntimeClasspath
+tasks.register("printRuntimeClasspath") {
+    doLast { println(sourceSets.main.get().runtimeClasspath.asPath) }
+}
+
 // The identity question of Batch 7f, with no window: do the shared parsers
 // read Novel Updates' desktop pages? Three polite loads in a hidden session
 // (the reading list, one series page, one search) through the app's own

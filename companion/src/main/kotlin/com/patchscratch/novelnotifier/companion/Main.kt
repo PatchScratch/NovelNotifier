@@ -1259,10 +1259,15 @@ fun App(state: AppState) {
     MaterialTheme(colorScheme = lightColorScheme()) {
         // A page on screen (Batch 7f): the desktop's browsers come from the engine,
         // and Compose paints them — until Chromium is up, a page goes nowhere.
+        // A new factory once Chromium is up: a page made before that was going nowhere,
+        // and is made again now that it can go somewhere.
+        val paintedPageFactory = remember(browserState) {
+            { key: Any? ->
+                if (browserState is BrowserState.Ready) state.web.newPaintedSession() else NowherePage()
+            }
+        }
         CompositionLocalProvider(
-            LocalVisiblePageFactory provides {
-                if (state.browser.state.value is BrowserState.Ready) state.web.newPaintedSession() else NowherePage()
-            },
+            LocalVisiblePageFactory provides paintedPageFactory,
             LocalWebPaneHost provides { page, modifier -> PaintedPage(page, modifier) },
             // What the shared NU screens read; the phone's MainActivity provides the same at its root.
             LocalFiles provides state.desktopHome,
@@ -1272,6 +1277,12 @@ fun App(state: AppState) {
             LocalSearchState provides state.nu.search,
             LocalBackDispatcher provides state.back
         ) {
+            // A verification launch only: the painted page under a bar of the app's own.
+            val paintedSmoke = System.getProperty("novelnotifier.paintedSmoke").orEmpty().trim()
+            if (paintedSmoke.isNotEmpty()) {
+                PaintedSmoke(paintedSmoke)
+                return@CompositionLocalProvider
+            }
             Box(Modifier.fillMaxSize()) {
                 AppBody(state)
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
