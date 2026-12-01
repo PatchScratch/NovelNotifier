@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import com.patchscratch.novelnotifier.DebugLog
 import com.patchscratch.novelnotifier.VisiblePage
 import java.awt.BorderLayout
 import java.awt.Point
@@ -81,7 +82,9 @@ import org.jetbrains.skia.ImageInfo
  * are sent to the page in CSS pixels. The box's pixels at the UI's density
  * are the page's own viewport, rendered at that density too — on a 150%
  * desktop the page reads at 150% like the rest of the UI, where the spike's
- * painted page read at 100%. DevTools commands are fire-and-forget.
+ * painted page read at 100%. At 100% nothing about the page is emulated:
+ * a check like Cloudflare's reads what is, and the spike's page passed it
+ * with nothing emulated. DevTools commands are fire-and-forget.
  */
 @Composable
 internal fun PaintedPage(page: VisiblePage, modifier: Modifier = Modifier) {
@@ -95,6 +98,11 @@ internal fun PaintedPage(page: VisiblePage, modifier: Modifier = Modifier) {
     val frames by session.frames.collectAsState()
     val density = LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
+    // Known to the session before the first load, which the screen's own effect starts before this runs.
+    remember(session, density) { session.plannedScale = density; true }
+    // The page's own scale: the UI's density when its viewport is emulated to it, 1 when it is not
+    // (a page kept un-emulated lays out at 100% however large the box) — pointer places are divided by it.
+    val pageScale = if (session.emulated) density else 1f
     var onScreen by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val focus = remember { FocusRequester() }
     val skia = remember(session) { Bitmap() }
@@ -114,14 +122,14 @@ internal fun PaintedPage(page: VisiblePage, modifier: Modifier = Modifier) {
             .onGloballyPositioned { onScreen = it.positionInWindow() }
             .focusRequester(focus)
             .onPreviewKeyEvent { event -> session.key(event) }
-            .pointerInput(session, density) { pointerEvents(session, density, focus) }
+            .pointerInput(session, pageScale) { pointerEvents(session, pageScale, focus) }
             .focusable()
     ) {
         if (drawn != null) {
             Image(
                 bitmap = drawn.image,
                 contentDescription = null,
-                // One bitmap pixel to one pixel while canvas and box agree; a frame from before a resize is stretched for that instant.
+                // One bitmap pixel to one pixel while canvas and box agree; otherwise stretched to fit.
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()
             )
@@ -201,18 +209,32 @@ internal class CanvasHost(private val browser: org.cef.browser.CefBrowser) {
 internal fun JcefSession.fit(host: CanvasHost, width: Int, height: Int, density: Float, inWindow: Offset = Offset.Zero) {
     if (width <= 0 || height <= 0) return
     val scale = if (density.isFinite() && density > 0f) density.toDouble() else 1.0
-    val params = org.json.JSONObject()
+    // At 100% the page is the canvas's own size and nothing is emulated — as the desktop-spike's
+    // page was when Cloudflare's check let it through. At another density the viewport is emulated
+    // to it; back at 100%, that is cleared.
+    // "mobile": true is what makes Chromium take an emulated viewport on this browser at all —
+    // without it the call is accepted ({}) and changes nothing (measured: three calls, dpr stayed 1).
+    val params = if (scale == 1.0 || !emulated) null else org.json.JSONObject()
         .put("width", (width / scale).roundToInt())
         .put("height", (height / scale).roundToInt())
         .put("deviceScaleFactor", scale)
+        .put("mobile", true)
         .toString()
+    val had = metrics
     metrics = params
     SwingUtilities.invokeLater {
         host.fit(width, height, inWindow)
-        devtools("Emulation.setDeviceMetricsOverride", params)
-        // The page behaves as focused: nothing gives an off-screen browser the OS focus. The
-        // browser's own focus matters too: keys go to the focused widget, and this is how JCEF is told.
-        devtools("Emulation.setFocusEmulationEnabled", """{"enabled":true}""")
+        if (params != null) {
+                devtools("Emulation.setDeviceMetricsOverride", params)
+            // A viewport emulation takes at a load start, and only changes live once one is in
+            // place: the first is applied to a page already loading, so that page starts again.
+            if (!metricsApplied && isLoading) runCatching { browser.reload() }
+        } else if (had != null) {
+            devtools("Emulation.clearDeviceMetricsOverride", """{}""")
+            metricsApplied = false
+        }
+        // Keys go to the browser's focused widget, and this is how JCEF is told to focus one.
+        // Nothing else pretends a focus the window does not have.
         runCatching { browser.setFocus(true) }
     }
 }

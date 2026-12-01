@@ -95,12 +95,39 @@ internal class JcefSession(
     private val painted: Boolean = painted
 
     /**
-     * A painted page's viewport, as PaintedPage last sized it (DevTools
-     * params for Emulation.setDeviceMetricsOverride): applied again at every
-     * main-frame load, like the User-Agent, so a browser still coming up
-     * misses nothing. Null for a hidden session.
+     * A painted page's viewport when it is not the canvas's own (DevTools
+     * params for Emulation.setDeviceMetricsOverride, at a density other than
+     * 100%): applied again at every main-frame load, like the User-Agent, so
+     * a browser still coming up misses nothing. Null for a hidden session —
+     * and for a page at 100%, which is emulated in nothing, like the spike's.
      */
     @Volatile internal var metrics: String? = null
+
+    /**
+     * The density a painted page will be shown at, as PaintedPage knows it
+     * before the first load. At 100% the page is emulated in nothing and
+     * DevTools is not touched until input needs it — the desktop-spike's
+     * configuration, the one Cloudflare's check has let through. At another
+     * density the viewport is emulated, and for that the DevTools client has
+     * to be in place before the page loads: a scaled page gets the engine's
+     * own identity told as an override at that moment, which makes JCEF
+     * create the client and changes nothing else.
+     */
+    @Volatile internal var plannedScale: Float = 1f
+
+    /** True once the viewport emulation was applied at a load start — the only place a first one takes. */
+    @Volatile internal var metricsApplied = false
+
+    /**
+     * False for a page that must not be emulated whatever the density —
+     * Cloudflare's check: the one configuration it has let through is the
+     * engine's own with nothing emulated. Such a page is drawn at 100% and
+     * scaled up by Compose instead.
+     */
+    @Volatile internal var emulated: Boolean = true
+
+    /** Whether a load is under way. */
+    internal val isLoading: Boolean get() = loading
 
     /**
      * Where a painted browser's canvas lives, once PaintedPage has given it
@@ -151,8 +178,11 @@ internal class JcefSession(
                 if (!blankDone && url == "about:blank") return
                 if (painted) DebugLog.log("PAGE", "a page on screen started: $url")
                 // Applied again for every document: a navigation to another site runs in a new renderer.
-                uaOverride?.let { overrideUserAgent(b, it) }
-                metrics?.let { devtools("Emulation.setDeviceMetricsOverride", it, b) }
+                applyUserAgent(b)
+                metrics?.let {
+                    devtools("Emulation.setDeviceMetricsOverride", it, b)
+                    metricsApplied = true
+                }
                 report { it.onPageStarted(url) }
             }
 
@@ -322,25 +352,33 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
 
     override fun currentUrl(): String? = browser.url?.takeIf { it.isNotBlank() }
 
+    /** True once a User-Agent override was told to this browser: it takes a DevTools call to undo. */
+    @Volatile private var uaOverridden = false
+
     /** What the policy asked for, else the engine's own. Asking for the engine's own clears an override. */
     override var userAgent: String
         get() = uaOverride ?: engine.defaultUserAgent
         set(value) {
             uaOverride = value.trim().takeIf { it.isNotBlank() && it != engine.defaultUserAgent }
-            // With nothing to override, the page sees Chromium as it is again. The next load applies
-            // it too, so a browser still coming up misses nothing.
-            whenReady { overrideUserAgent(browser, uaOverride ?: engine.defaultUserAgent) }
+            // The next load applies it too, so a browser still coming up misses nothing.
+            whenReady { applyUserAgent(browser) }
         }
 
     /**
-     * Through DevTools, which changes what the page's navigator says as well
-     * as the header: a header rule alone leaves navigator.userAgent as it was,
-     * which is how a site tells. The identity is the engine's own, cleaned,
-     * and nothing else about the page is emulated: a browser that claims to
-     * be something its connection's fingerprint contradicts is how a check tells.
+     * Make the page's navigator agree with the identity asked for — through
+     * DevTools, since a header rule alone leaves navigator.userAgent as it
+     * was, which is how a site tells. Only when it differs from the engine's
+     * own, or when the page is shown at another density and its viewport
+     * emulation needs the client this creates: a page at 100% asked for the
+     * engine's own identity gets no DevTools call at all. That matters for a
+     * check like Cloudflare's, which reads what is emulated: the desktop-spike
+     * passed it with nothing emulated.
      */
-    private fun overrideUserAgent(b: CefBrowser, ua: String) {
-        val params = JSONObject().put("userAgent", ua).put("acceptLanguage", "en-US,en")
+    private fun applyUserAgent(b: CefBrowser) {
+        val ua = uaOverride
+        if (ua == null && !uaOverridden && !(painted && plannedScale != 1f && emulated)) return
+        uaOverridden = ua != null
+        val params = JSONObject().put("userAgent", ua ?: engine.defaultUserAgent).put("acceptLanguage", "en-US,en")
         devtools("Emulation.setUserAgentOverride", params.toString(), b)
     }
 
@@ -349,7 +387,11 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
      * complete, yet the commands take effect (the spike's finding).
      */
     internal fun devtools(method: String, paramsJson: String, b: CefBrowser = browser) {
-        runCatching { b.devToolsClient?.executeDevToolsMethod(method, paramsJson) }
+        runCatching {
+            val client = b.devToolsClient
+            if (client == null) DebugLog.log("BROWSER", "no DevTools client yet for $method")
+            else client.executeDevToolsMethod(method, paramsJson)
+        }.onFailure { DebugLog.log("BROWSER", "DevTools $method failed", it) }
     }
 
     override fun close() = destroy()
