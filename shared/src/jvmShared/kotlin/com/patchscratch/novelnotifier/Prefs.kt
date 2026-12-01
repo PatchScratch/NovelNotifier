@@ -9,6 +9,7 @@ package com.patchscratch.novelnotifier
  *   cover_cache        — title|||https://…cover.jpg
  *   last_read          — title|||chapter|||url
  *   last_list_sync     — epoch millis of last successful list scrape
+ *   last_walk          — epoch millis of the last walk of series pages
  *   list_notify_off    — list ids that must not alert
  *   list_update_off    — list ids that skip site hits (archives)
  *   series_notify_off  — series titles with the bell off
@@ -52,6 +53,24 @@ fun markListSynced(prefs: KeyValueStore) {
     prefs.edit { putLong("last_list_sync", System.currentTimeMillis()) }
 }
 
+/**
+ * How often a device may walk series pages: only when its last walk is
+ * older than this (Wayne, 2026-12-01: one device's reads reach the others
+ * by sync, so none reads the site again needlessly). It bounds how often,
+ * not what: a page a device already has is never re-read for its age.
+ */
+const val WALK_MAX_AGE_MS: Long = 3L * 60L * 60L * 1000L
+
+/** True if no series page was ever walked here, or the last walk is older than [WALK_MAX_AGE_MS]. */
+fun walkIsStale(prefs: KeyValueStore, now: Long = System.currentTimeMillis()): Boolean {
+    val last = prefs.getLong("last_walk", 0L)
+    return last <= 0L || now - last >= WALK_MAX_AGE_MS
+}
+
+fun markWalked(prefs: KeyValueStore, now: Long = System.currentTimeMillis()) {
+    prefs.edit { putLong("last_walk", now) }
+}
+
 fun markSiteCheckNeeded(prefs: KeyValueStore) {
     prefs.edit { putBoolean("cf_needed", true) }
 }
@@ -74,21 +93,25 @@ fun lastListSyncLabel(prefs: KeyValueStore): String {
 }
 
 /** title → (chapter, chapterUrl). */
-fun loadLastRead(prefs: KeyValueStore): Map<String, Pair<String, String>> {
-    return loadIdSet(prefs, "last_read").mapNotNull { row ->
+fun loadLastRead(prefs: KeyValueStore): Map<String, Pair<String, String>> =
+    parseLastRead(loadIdSet(prefs, "last_read"))
+
+/** The "title|||chapter|||url" rows as the map they stand for. */
+fun parseLastRead(rows: Set<String>): Map<String, Pair<String, String>> =
+    rows.mapNotNull { row ->
         val parts = row.split("|||", limit = 3)
         if (parts.size == 3) parts[0] to (parts[1] to parts[2]) else null
     }.toMap()
-}
 
 fun saveLastRead(prefs: KeyValueStore, lastRead: Map<String, Pair<String, String>>) {
     prefs.edit {
-        putStringSet(
-            "last_read",
-            lastRead.map { "${it.key}|||${it.value.first}|||${it.value.second}" }.toSet()
-        )
+        putStringSet("last_read", lastReadRows(lastRead))
     }
 }
+
+/** The map as "title|||chapter|||url" rows, as the store and the wire both keep them. */
+fun lastReadRows(lastRead: Map<String, Pair<String, String>>): Set<String> =
+    lastRead.map { "${it.key}|||${it.value.first}|||${it.value.second}" }.toSet()
 
 /** Keep the higher chapter when the site and the app both have a last-read. */
 fun mergeLastReads(

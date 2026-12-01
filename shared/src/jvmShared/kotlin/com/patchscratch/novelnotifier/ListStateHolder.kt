@@ -69,9 +69,10 @@ class ListStateHolder(
     private val prefs: KeyValueStore,
     private val files: File,
     // True where no sync engine walks the series pages (the desktop): after a
-    // list sync the holder walks the list's uncached series itself, so a
-    // Scribble Hub series drops there as completely as on the phone.
-    private val scanUncachedRows: Boolean = false
+    // list sync the holder walks the list's series that have no page here, so a
+    // Scribble Hub series drops there as completely as on the phone. At most
+    // once every three hours — another device's reads reach here by sync.
+    private val walkSeriesPages: Boolean = false
 ) : ListState {
 
     /** Its own scope, as a ViewModel's is: the main thread's, cancelled whole in [close]. */
@@ -87,6 +88,8 @@ class ListStateHolder(
         private set
     override var novelsByList by mutableStateOf<Map<String, List<Novel>>>(emptyMap())
         private set
+    /** Per list: when its rows were last read from the site. Carried into every snapshot written here. */
+    private var listSyncedAt: Map<String, Long> = emptyMap()
     override var listStatus by mutableStateOf("")
         private set
     override var syncing by mutableStateOf(false)
@@ -130,6 +133,7 @@ class ListStateHolder(
     private fun paintSnapshot(snap: ListSnapshot) {
         lists = snap.lists
         novelsByList = snap.novelsByList
+        listSyncedAt = snap.listSyncedAt
         val pick = snap.lists.find { it.id == snap.selectedId } ?: snap.lists.first()
         selectedListId = pick.id
         selectedList = if (snap.selectedId == pick.id && snap.selectedName.isNotBlank()) {
@@ -316,9 +320,14 @@ class ListStateHolder(
                 }
                 val stamped = stampChapterTimes(listNovels, parsedNovels)
                 val changed = chapterChangeCount(listNovels, stamped)
-                val nextMap = putExclusiveList(novelsByList, selectedListId, stamped)
+                val replaced = withListReplaced(
+                    ListSnapshot(novelsByList = novelsByList, listSyncedAt = listSyncedAt),
+                    selectedListId,
+                    stamped
+                )
                 listNovels = stamped
-                novelsByList = nextMap
+                novelsByList = replaced.novelsByList
+                listSyncedAt = replaced.listSyncedAt
                 val updateOff = loadIdSet(prefs, "list_update_off")
                 coverQueue = if (selectedListId in updateOff) {
                     emptyList()
@@ -350,9 +359,16 @@ class ListStateHolder(
                 pendingSideEffects = ListState.SideEffects(result.rssUrl, result.readRssUrl, lastReads)
                 // Where no sync engine walks the series pages for its own
                 // reasons, the walk that tells a Scribble Hub series drops
-                // them itself — over the rows just synced, never for a list
-                // whose updates are off.
-                if (scanUncachedRows && selectedListId !in updateOff) scanUncachedRowsOf(parsedNovels)
+                // them itself: over the rows just synced that have no page
+                // here, only when the last walk is three hours old, and never
+                // for a list whose updates are off. Pages already here are
+                // left alone, however old: refreshing them is the engine's
+                // work, and its results arrive by sync (a library of 1,271
+                // rows is three hours and a half of paced reads — a walk that
+                // re-read old pages would never end).
+                if (walkSeriesPages && selectedListId !in updateOff && walkIsStale(prefs)) {
+                    walkUnpagedRows(parsedNovels)
+                }
                 }
             }
         }
@@ -394,7 +410,7 @@ class ListStateHolder(
         }
         shScanStop = false
         scope.launch {
-            val targets = uncachedRows(novelsByList.values.flatten())
+            val targets = unpagedRows(novelsByList.values.flatten())
             if (targets.isEmpty()) {
                 status("No uncached series to scan")
                 return@launch
@@ -406,6 +422,9 @@ class ListStateHolder(
                 shScan = shScan?.copy(done = done)
                 status("Scanning for Scribble Hub series… $done/${targets.size} · $purgedNow purged")
             }
+            // A read of series pages is a walk, wherever it is made: the other
+            // devices learn of it by sync. None read, none to tell.
+            if ((shScan?.done ?: 0) > 0) markWalked(prefs)
             persistLists()
             listStatus = if (shScanStop) {
                 "Scan stopped — purged $purged Scribble Hub series so far"
@@ -423,27 +442,36 @@ class ListStateHolder(
     /**
      * The same walk on its own, where no sync engine makes it for its own
      * reasons (the desktop): after a list sync, the list's rows that have no
-     * cached series page yet are walked, and a Scribble Hub series drops the
-     * moment its verdict lands — so SH series are blocked there as completely
-     * as on the phone, whose engine caches every series page. A Cloudflare
-     * check ends the walk (the site is asking, not answering); a closed
-     * screen cancels it; the next sync takes up what is left. One walk at a
-     * time: a list that synced meanwhile waits for its next sync. Quiet — a
-     * line in the log, nothing on the screen.
+     * series page here are walked, and a Scribble Hub series drops the moment
+     * its verdict lands — so SH series are blocked there as completely as on
+     * the phone, whose engine caches every series page. It starts only when
+     * the last walk is three hours old ([walkIsStale], asked by the caller):
+     * another device's reads reach here by sync, with their pages and their
+     * time, so the site is not asked again needlessly — and a page that is
+     * here is never re-read for its age (the engine's work, arriving by sync).
+     * A Cloudflare answer ends the walk (the site is asking, not answering); a
+     * closed screen cancels it; the next sync takes up what is left. One walk
+     * at a time: a list that synced meanwhile waits for its next sync. Quiet —
+     * a line in the log, nothing on the screen.
      */
     private var walking = false
 
-    private fun scanUncachedRowsOf(rows: List<Novel>) {
+    private fun walkUnpagedRows(rows: List<Novel>) {
         if (walking) return
         walking = true
         scope.launch {
             try {
-                val targets = uncachedRows(rows)
-                if (targets.isEmpty()) return@launch
-                DebugLog.log("SYNC", "sh walk start: ${targets.size} uncached series")
+                val targets = unpagedRows(rows)
+                if (targets.isEmpty()) {
+                    // Nothing to ask the site: this device is as fresh as its data.
+                    markWalked(prefs)
+                    return@launch
+                }
+                DebugLog.log("SYNC", "sh walk start: ${targets.size} series without a page")
                 val purged = walkForScribbleHub(
                     targets, stop = { false }, stopOnChallenge = true, onProgress = null
                 )
+                markWalked(prefs)
                 persistLists()
                 DebugLog.log("SYNC", "sh walk finished: purged $purged of ${targets.size} walked")
             } finally {
@@ -452,11 +480,16 @@ class ListStateHolder(
         }
     }
 
-    /** The rows of [rows] that have a series link and no cached series page. */
-    private suspend fun uncachedRows(rows: List<Novel>): List<Novel> =
-        rows.distinctBy { it.seriesUrl }
-            .filter { it.seriesUrl.isNotBlank() }
-            .filterNot { withContext(Dispatchers.IO) { loadSeriesCache(files, it.seriesUrl) != null } }
+    /**
+     * The rows of [rows] whose series page this device does not have at all —
+     * read from the index, no entry opened. A page that is here is left alone.
+     */
+    private suspend fun unpagedRows(rows: List<Novel>): List<Novel> =
+        withContext(Dispatchers.IO) {
+            rows.distinctBy { it.seriesUrl }
+                .filter { it.seriesUrl.isNotBlank() }
+                .filterNot { seriesIndexEntry(files, seriesCacheKey(it.seriesUrl)) != null }
+        }
 
     /**
      * One paced series-page read per row through the SiteClient queue; each
@@ -531,7 +564,8 @@ class ListStateHolder(
             lists = lists,
             selectedId = selectedListId,
             selectedName = selectedList,
-            novelsByList = novelsByList
+            novelsByList = novelsByList,
+            listSyncedAt = listSyncedAt
         )
         scope.launch(Dispatchers.IO) { saveListSnapshot(files, snapshot) }
     }

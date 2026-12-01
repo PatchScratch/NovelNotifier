@@ -1,19 +1,26 @@
 package com.patchscratch.novelnotifier
 
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * On-disk JSON so lists and series pages open without hitting Novel Updates.
  *
- * list_cache.json     — all reading lists + the novels in each list.
- * series_cache/<hash> — one series page (INFO + every release row we have loaded).
+ * list_cache.json          — all reading lists + the novels in each list, and when each list was last read.
+ * series_cache/<key>.json  — one series page (INFO + every release row we have loaded), and when it was read.
+ * series_cache/_index.json — key → when read, pages loaded: the age of every entry without opening it.
  *
  * Rules:
  *   Incoming chapter number must be HIGHER than cache before we treat it as new.
  *   Never save an empty scrape over a cache that already has real c-numbers.
  *   Update-off lists are skipped by missingCoverQueue.
+ *
+ * Every write here is whole-or-nothing (a temp file, then a rename) under
+ * the store's one lock, [nuStoreLock]: the sync between devices reads,
+ * merges and writes under the same lock, so it can never overwrite a page
+ * the engine is writing at that moment.
  *
  * Both apps: [files] is the files root — the phone's filesDir, the
  * companion's home directory — so the same names sit in both.
@@ -24,14 +31,131 @@ data class ListSnapshot(
     val lists: List<ReadingList> = emptyList(),
     val selectedId: String = "",
     val selectedName: String = "",
-    val novelsByList: Map<String, List<Novel>> = emptyMap()
+    val novelsByList: Map<String, List<Novel>> = emptyMap(),
+    /** Per list id: when its rows were last replaced from a read of the site (or an edit). Absent = unknown. */
+    val listSyncedAt: Map<String, Long> = emptyMap()
 )
 
 private fun listFile(files: File) = files.resolve("list_cache.json")
 private fun seriesDir(files: File) = files.resolve("series_cache").apply { mkdirs() }
+private const val SERIES_INDEX_FILE = "_index.json"
+private val SERIES_KEY = Regex("[0-9]{1,10}")
+
+/** A series entry's name in the cache: the series URL's hash, the same in both apps. */
+fun seriesCacheKey(seriesUrl: String): String = seriesUrl.hashCode().toUInt().toString()
 
 private fun seriesFile(files: File, seriesUrl: String) =
-    seriesDir(files).resolve(seriesUrl.hashCode().toUInt().toString() + ".json")
+    seriesDir(files).resolve(seriesCacheKey(seriesUrl) + ".json")
+
+/** The file of the entry named [key]; null unless [key] could name nothing but a cache entry. */
+fun seriesEntryFile(files: File, key: String): File? =
+    if (isSeriesKey(key)) seriesDir(files).resolve("$key.json") else null
+
+/** True of a name that could be nothing but a series entry's: digits only, ten at most. */
+fun isSeriesKey(key: String): Boolean = SERIES_KEY.matches(key)
+
+private val storeLocks = ConcurrentHashMap<String, Any>()
+
+/** The NU store's one lock for this files root: writers of series entries, the index and the snapshot take it. */
+fun nuStoreLock(files: File): Any = storeLocks.getOrPut(files.absoluteFile.normalize().path) { Any() }
+
+// The index as kept in memory, per files root: key → (when read, pages loaded).
+private val seriesIndex = ConcurrentHashMap<String, ConcurrentHashMap<String, Pair<Long, Int>>>()
+
+private fun rootKey(files: File) = files.absoluteFile.normalize().path
+
+/** The index for this files root, read from disk the first time it is asked for. */
+private fun indexFor(files: File): ConcurrentHashMap<String, Pair<Long, Int>> =
+    seriesIndex.getOrPut(rootKey(files)) {
+        val map = ConcurrentHashMap<String, Pair<Long, Int>>()
+        try {
+            val raw = seriesDir(files).resolve(SERIES_INDEX_FILE).takeIf { it.exists() }?.readText().orEmpty()
+            if (raw.isNotBlank()) {
+                val json = JSONObject(raw)
+                json.keys().forEach { key ->
+                    val item = json.optJSONObject(key) ?: return@forEach
+                    map[key] = item.optLong("at").coerceAtLeast(0L) to item.optInt("pages", 1).coerceAtLeast(1)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        map
+    }
+
+/** The caller holds [nuStoreLock]. */
+private fun writeIndexLocked(files: File, index: Map<String, Pair<Long, Int>>) {
+    try {
+        val json = JSONObject()
+        index.forEach { (key, stamp) -> json.put(key, JSONObject().put("at", stamp.first).put("pages", stamp.second)) }
+        TranslationEdits.writeTextAtomic(seriesDir(files).resolve(SERIES_INDEX_FILE), json.toString())
+    } catch (e: Exception) {
+        DebugLog.log("CACHE", "could not write the series index", e)
+    }
+}
+
+private fun readEntryStamp(file: File): Pair<Long, Int>? = try {
+    if (!file.exists()) null
+    else JSONObject(file.readText()).let { json ->
+        json.optLong("fetchedAt").coerceAtLeast(0L) to json.optInt("loadedPage", 1).coerceAtLeast(1)
+    }
+} catch (_: Exception) {
+    null
+}
+
+/**
+ * What the index knows of the entry [key]: (when read, pages loaded), or null
+ * when there is no such entry. An entry the index does not list — written
+ * before the index existed, or arrived in a restored backup — is read once
+ * and remembered.
+ */
+fun seriesIndexEntry(files: File, key: String): Pair<Long, Int>? {
+    val index = indexFor(files)
+    index[key]?.let { return it }
+    val stamp = seriesEntryFile(files, key)?.let { readEntryStamp(it) } ?: return null
+    index[key] = stamp
+    return stamp
+}
+
+/** When the series' page was last read here; 0 when it never was. */
+fun seriesFetchedAt(files: File, seriesUrl: String): Long =
+    seriesIndexEntry(files, seriesCacheKey(seriesUrl))?.first ?: 0L
+
+/** The whole index, every entry file included: for a manifest of what this device holds. */
+fun seriesIndexAll(files: File): Map<String, Pair<Long, Int>> {
+    val index = indexFor(files)
+    seriesDir(files).listFiles()?.forEach { file ->
+        val key = file.name.removeSuffix(".json")
+        if (SERIES_KEY.matches(key) && !index.containsKey(key)) seriesIndexEntry(files, key)
+    }
+    return index.toMap()
+}
+
+/** One series entry as stored, or null. */
+fun readSeriesEntry(files: File, key: String): JSONObject? = try {
+    seriesEntryFile(files, key)?.takeIf { it.exists() }?.let { JSONObject(it.readText()) }
+} catch (_: Exception) {
+    null
+}
+
+/**
+ * Write one series entry whole and index it. [json] is the entry as stored
+ * (page, loadedPage, fetchedAt...). False when it could not be written.
+ */
+fun writeSeriesEntry(files: File, key: String, json: JSONObject): Boolean {
+    val file = seriesEntryFile(files, key) ?: return false
+    return try {
+        synchronized(nuStoreLock(files)) {
+            TranslationEdits.writeTextAtomic(file, json.toString())
+            val index = indexFor(files)
+            index[key] = json.optLong("fetchedAt").coerceAtLeast(0L) to json.optInt("loadedPage", 1).coerceAtLeast(1)
+            writeIndexLocked(files, index)
+        }
+        true
+    } catch (e: Exception) {
+        DebugLog.log("CACHE", "could not write series entry $key", e)
+        false
+    }
+}
 
 /**
  * NU allows a series on only one reading list. When we learn it is on [listId],
@@ -42,18 +166,34 @@ fun putExclusiveList(
     listId: String,
     rows: List<Novel>
 ): Map<String, List<Novel>> {
-    val titles = rows.map { it.title.lowercase() }.toSet()
+    // A blank title matches nothing: rows without one are told apart by URL alone.
+    val titles = rows.map { it.title.lowercase() }.filter { it.isNotBlank() }.toSet()
     val urls = rows.map { it.seriesUrl }.filter { it.isNotBlank() }.toSet()
     val next = novelsByList.mapValues { (id, existing) ->
         if (id == listId) rows
         else existing.filterNot { row ->
-            row.title.lowercase() in titles ||
+            (row.title.isNotBlank() && row.title.lowercase() in titles) ||
                 (row.seriesUrl.isNotBlank() && row.seriesUrl in urls)
         }
     }.toMutableMap()
     next[listId] = rows
     return next
 }
+
+/**
+ * [putExclusiveList] on a snapshot, stamped: [listId]'s rows become [rows]
+ * and the list's read time becomes [now]. The one place a list read from the
+ * site, or edited by hand, enters the snapshot.
+ */
+fun withListReplaced(
+    snapshot: ListSnapshot,
+    listId: String,
+    rows: List<Novel>,
+    now: Long = System.currentTimeMillis()
+): ListSnapshot = snapshot.copy(
+    novelsByList = putExclusiveList(snapshot.novelsByList, listId, rows),
+    listSyncedAt = snapshot.listSyncedAt + (listId to now)
+)
 
 fun moveTitleToList(
     files: File,
@@ -68,12 +208,12 @@ fun moveTitleToList(
         novel.title.equals(title, ignoreCase = true) ||
             (seriesUrl.isNotBlank() && novel.seriesUrl == seriesUrl)
     } ?: Novel(title = title, latestChapter = "", seriesUrl = seriesUrl)
-    val next = putExclusiveList(snap.novelsByList, listId, listOf(row) + snap.novelsByList[listId].orEmpty().filterNot {
+    val rows = listOf(row) + snap.novelsByList[listId].orEmpty().filterNot {
         it.title.equals(title, ignoreCase = true) ||
             (seriesUrl.isNotBlank() && it.seriesUrl == seriesUrl)
-    })
+    }
     val lists = if (snap.lists.any { it.id == listId }) snap.lists else snap.lists + ReadingList(listId, listName)
-    saveListSnapshot(files, snap.copy(lists = lists, novelsByList = next))
+    saveListSnapshot(files, withListReplaced(snap.copy(lists = lists), listId, rows))
 }
 
 /** Which reading list contains this title. One list only on the site. */
@@ -95,18 +235,24 @@ fun loadListSnapshot(files: File): ListSnapshot {
     return try {
         val raw = listFile(files).takeIf { it.exists() }?.readText().orEmpty()
         if (raw.isBlank()) return ListSnapshot()
-        val json = JSONObject(raw)
-        val lists = mutableListOf<ReadingList>()
-        val listsJson = json.optJSONArray("lists")
-        if (listsJson != null) {
-            for (i in 0 until listsJson.length()) {
-                val item = listsJson.optJSONObject(i) ?: continue
-                val name = item.optString("name")
-                if (name.isNotBlank()) lists.add(ReadingList(item.optString("id"), name))
-            }
+        parseListSnapshot(JSONObject(raw))
+    } catch (_: Exception) {
+        ListSnapshot()
+    }
+}
+
+/** A snapshot as [listJson] wrote it. Anything missing or malformed reads as empty, never a crash. */
+fun parseListSnapshot(json: JSONObject): ListSnapshot {
+    val lists = mutableListOf<ReadingList>()
+    json.optJSONArray("lists")?.let { listsJson ->
+        for (i in 0 until listsJson.length()) {
+            val item = listsJson.optJSONObject(i) ?: continue
+            val name = item.optString("name")
+            if (name.isNotBlank()) lists.add(ReadingList(item.optString("id"), name))
         }
-        val novelsByList = mutableMapOf<String, List<Novel>>()
-        val novelsJson = json.optJSONObject("novels") ?: JSONObject()
+    }
+    val novelsByList = mutableMapOf<String, List<Novel>>()
+    json.optJSONObject("novels")?.let { novelsJson ->
         novelsJson.keys().forEach { listId ->
             val arr = novelsJson.optJSONArray(listId) ?: return@forEach
             val rows = mutableListOf<Novel>()
@@ -124,45 +270,62 @@ fun loadListSnapshot(files: File): ListSnapshot {
             }
             novelsByList[listId] = rows
         }
-        ListSnapshot(
-            lists = lists,
-            selectedId = json.optString("selectedId"),
-            selectedName = json.optString("selectedName"),
-            novelsByList = novelsByList
-        )
-    } catch (_: Exception) {
-        ListSnapshot()
     }
+    val listSyncedAt = mutableMapOf<String, Long>()
+    json.optJSONObject("listSyncedAt")?.let { stamps ->
+        stamps.keys().forEach { id -> listSyncedAt[id] = stamps.optLong(id).coerceAtLeast(0L) }
+    }
+    return ListSnapshot(
+        lists = lists,
+        selectedId = json.optString("selectedId"),
+        selectedName = json.optString("selectedName"),
+        novelsByList = novelsByList,
+        listSyncedAt = listSyncedAt
+    )
 }
 
-/** Overwrite list_cache.json with the current lists + every series row we know. */
+/** The snapshot as it is stored and as it travels between devices. */
+fun listJson(snapshot: ListSnapshot): JSONObject {
+    val listsJson = JSONArray()
+    snapshot.lists.forEach { list ->
+        listsJson.put(JSONObject().put("id", list.id).put("name", list.name))
+    }
+    val novelsJson = JSONObject()
+    snapshot.novelsByList.forEach { (listId, novels) ->
+        val arr = JSONArray()
+        novels.forEach { novel ->
+            arr.put(
+                JSONObject()
+                    .put("title", novel.title)
+                    .put("latestChapter", novel.latestChapter)
+                    .put("seriesUrl", novel.seriesUrl)
+                    .put("coverUrl", novel.coverUrl)
+                    .put("updatedAt", novel.updatedAt)
+            )
+        }
+        novelsJson.put(listId, arr)
+    }
+    val stampsJson = JSONObject()
+    snapshot.listSyncedAt.forEach { (id, at) -> stampsJson.put(id, at) }
+    return JSONObject()
+        .put("lists", listsJson)
+        .put("selectedId", snapshot.selectedId)
+        .put("selectedName", snapshot.selectedName)
+        .put("novels", novelsJson)
+        .put("listSyncedAt", stampsJson)
+}
+
+/** Overwrite list_cache.json with the current lists + every series row we know. Whole-or-nothing, under the store lock. */
 fun saveListSnapshot(files: File, snapshot: ListSnapshot) {
     try {
-        val listsJson = JSONArray()
-        snapshot.lists.forEach { list ->
-            listsJson.put(JSONObject().put("id", list.id).put("name", list.name))
+        synchronized(nuStoreLock(files)) {
+            // A writer that says nothing of a list's read time keeps the one on disk.
+            val json = listJson(snapshot)
+            val stamps = JSONObject()
+            (loadListSnapshot(files).listSyncedAt + snapshot.listSyncedAt).forEach { (id, at) -> stamps.put(id, at) }
+            json.put("listSyncedAt", stamps)
+            TranslationEdits.writeTextAtomic(listFile(files), json.toString())
         }
-        val novelsJson = JSONObject()
-        snapshot.novelsByList.forEach { (listId, novels) ->
-            val arr = JSONArray()
-            novels.forEach { novel ->
-                arr.put(
-                    JSONObject()
-                        .put("title", novel.title)
-                        .put("latestChapter", novel.latestChapter)
-                        .put("seriesUrl", novel.seriesUrl)
-                        .put("coverUrl", novel.coverUrl)
-                        .put("updatedAt", novel.updatedAt)
-                )
-            }
-            novelsJson.put(listId, arr)
-        }
-        val json = JSONObject()
-            .put("lists", listsJson)
-            .put("selectedId", snapshot.selectedId)
-            .put("selectedName", snapshot.selectedName)
-            .put("novels", novelsJson)
-        listFile(files).writeText(json.toString())
     } catch (_: Exception) {
     }
 }
@@ -194,53 +357,69 @@ fun seriesIsScribbleHosted(files: File, seriesUrl: String): Boolean {
     return cached.first.releases.any { it.url.contains("scribblehub.com", ignoreCase = true) }
 }
 
-fun saveSeriesCache(files: File, seriesUrl: String, page: SeriesPage, loadedPage: Int) {
+/**
+ * Write a series page whole and index it. [fetchedAt] is when the page was
+ * read from the site (now, unless the caller is carrying a read of another
+ * device): it is what tells every device how old this entry is.
+ */
+fun saveSeriesCache(
+    files: File,
+    seriesUrl: String,
+    page: SeriesPage,
+    loadedPage: Int,
+    fetchedAt: Long = System.currentTimeMillis()
+) {
     if (seriesUrl.isBlank()) return
     if (page.releases.isEmpty() && page.description.isBlank()) return
     try {
-        val pageJson = JSONObject()
-            .put("title", page.title)
-            .put("author", page.author)
-            .put("rating", page.rating)
-            .put("description", page.description)
-            .put("genres", page.genres)
-            .put("tags", page.tags)
-            .put("type", page.type)
-            .put("status", page.status)
-            .put("cover", page.coverUrl)
-            .put("maxPage", page.maxPage)
-            .put("currentList", page.currentList)
-            .put("sid", page.sid)
-            .put("associatedNames", page.associatedNames)
-            .put("artist", page.artist)
-            .put("year", page.year)
-            .put("originalPublisher", page.originalPublisher)
-            .put("completelyTranslated", page.completelyTranslated)
-        val releases = JSONArray()
-        page.releases.forEach { release ->
-            releases.put(
-                JSONObject()
-                    .put("chapter", release.chapter)
-                    .put("group", release.group)
-                    .put("date", release.date)
-                    .put("url", release.url)
-                    .put("rid", release.rid)
-                    .put("read", release.read)
-            )
-        }
-        pageJson.put("releases", releases)
-        val lists = JSONArray()
-        page.lists.forEach { list ->
-            lists.put(JSONObject().put("id", list.id).put("name", list.name))
-        }
-        pageJson.put("lists", lists)
-        val json = JSONObject()
-            .put("page", pageJson)
-            .put("loadedPage", loadedPage)
-            .put("savedChapter", page.releases.firstOrNull()?.chapter.orEmpty())
-        seriesFile(files, seriesUrl).writeText(json.toString())
+        writeSeriesEntry(files, seriesCacheKey(seriesUrl), seriesEntryJson(page, loadedPage, fetchedAt))
     } catch (_: Exception) {
     }
+}
+
+/** A series page as it is stored and as it travels between devices. */
+fun seriesEntryJson(page: SeriesPage, loadedPage: Int, fetchedAt: Long): JSONObject {
+    val pageJson = JSONObject()
+        .put("title", page.title)
+        .put("author", page.author)
+        .put("rating", page.rating)
+        .put("description", page.description)
+        .put("genres", page.genres)
+        .put("tags", page.tags)
+        .put("type", page.type)
+        .put("status", page.status)
+        .put("cover", page.coverUrl)
+        .put("maxPage", page.maxPage)
+        .put("currentList", page.currentList)
+        .put("sid", page.sid)
+        .put("associatedNames", page.associatedNames)
+        .put("artist", page.artist)
+        .put("year", page.year)
+        .put("originalPublisher", page.originalPublisher)
+        .put("completelyTranslated", page.completelyTranslated)
+    val releases = JSONArray()
+    page.releases.forEach { release ->
+        releases.put(
+            JSONObject()
+                .put("chapter", release.chapter)
+                .put("group", release.group)
+                .put("date", release.date)
+                .put("url", release.url)
+                .put("rid", release.rid)
+                .put("read", release.read)
+        )
+    }
+    pageJson.put("releases", releases)
+    val lists = JSONArray()
+    page.lists.forEach { list ->
+        lists.put(JSONObject().put("id", list.id).put("name", list.name))
+    }
+    pageJson.put("lists", lists)
+    return JSONObject()
+        .put("page", pageJson)
+        .put("loadedPage", loadedPage)
+        .put("savedChapter", page.releases.firstOrNull()?.chapter.orEmpty())
+        .put("fetchedAt", fetchedAt)
 }
 
 fun cachedChapter(files: File, seriesUrl: String): String {

@@ -96,12 +96,15 @@ class ListStateHolderShWalkTest {
     private lateinit var home: File
     private lateinit var prefs: File
     private var holder: ListStateHolder? = null
+    /** One store per test: the holder's, and what the assertions read. */
+    private lateinit var store: KeyValueStore
 
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         home = tmp.newFolder()
         prefs = tmp.newFile("prefs.json").apply { writeText("{}") }
+        store = JsonPrefs(prefs)
         SiteClient.sites.values.forEach { state ->
             state.queue.clear()
             state.processing = false
@@ -124,16 +127,16 @@ class ListStateHolderShWalkTest {
 
     @Test
     fun aSyncedListsUncachedSeriesAreWalkedAndAScribbleHubRowDrops() {
-        holder = ListStateHolder(JsonPrefs(prefs), home, scanUncachedRows = true)
+        holder = ListStateHolder(store, home, walkSeriesPages = true)
         syncList()
 
         // One pacing gap after the other: the walk asks for a row's page and
         // caches it, and the Scribble Hub row drops the moment its page is read.
-        readNextSeriesPage(loadsBefore = 1, cachedBefore = 0)
+        readNextSeriesPage(loadsBefore = 1) { cachedPages() > 0 }
         assertEquals("dropped as its verdict landed", listOf("Kept"), titles())
         assertEquals(1, cachedPages())
 
-        readNextSeriesPage(loadsBefore = 2, cachedBefore = 1)
+        readNextSeriesPage(loadsBefore = 2) { cachedPages() > 1 }
         assertEquals(listOf("Kept"), titles())
         assertEquals("both pages are cached", 2, cachedPages())
         assertEquals(listOf("Kept"), holder!!.novelsByList[LIST_ID]?.map { it.title })
@@ -146,7 +149,7 @@ class ListStateHolderShWalkTest {
 
     @Test
     fun thePhoneNeverStartsTheWalk() {
-        holder = ListStateHolder(JsonPrefs(prefs), home)
+        holder = ListStateHolder(store, home)
         syncList()
         repeat(3) {
             platform.advance(PACING_GAP_MS + 1)
@@ -162,7 +165,7 @@ class ListStateHolderShWalkTest {
 
     @Test
     fun aCloudflareAnswerEndsTheWalk() {
-        holder = ListStateHolder(JsonPrefs(prefs), home, scanUncachedRows = true)
+        holder = ListStateHolder(store, home, walkSeriesPages = true)
         platform.titles = { url ->
             if (url.contains("/series/sh-series/")) "Just a moment..." else "Ongoing Favourites - Novel Updates"
         }
@@ -170,8 +173,6 @@ class ListStateHolderShWalkTest {
 
         // The first page answers with a challenge: the walk stops there, so
         // the site is not asked again while it is asking.
-        assertTrue("the walk never asked for a page", await { platform.hasPosted() || platform.hasDelayed() })
-        if (platform.hasDelayed()) platform.advance(PACING_GAP_MS + 1)
         assertTrue("the page never loaded", await { pumpUntilLoaded(2) })
         assertTrue("the walk never ended", await { !SiteClient.isBusy(SiteClient.Site.NU) && !platform.hasDelayed() })
         Thread.sleep(300)
@@ -181,39 +182,117 @@ class ListStateHolderShWalkTest {
         assertEquals("an unread page tells nothing: both rows stay", listOf("SH Series", "Kept"), titles())
     }
 
+    @Test
+    fun noWalkInsideThreeHoursOfTheLastOne() {
+        markWalked(store, System.currentTimeMillis() - WALK_MAX_AGE_MS / 3)
+        holder = ListStateHolder(store, home, walkSeriesPages = true)
+        syncList()
+        repeat(3) {
+            platform.advance(PACING_GAP_MS + 1)
+            platform.runPosted()
+            session().finishLoaded()
+        }
+        Thread.sleep(300)
+        platform.runPosted()
+
+        assertEquals("another device walked an hour ago: the site is asked for the list only", listOf(LIST_URL), session().loaded)
+        assertEquals(0, cachedPages())
+        assertEquals("the walk's time stays the other device's", listOf("SH Series", "Kept"), titles())
+    }
+
+    @Test
+    fun theWalkReadsOnlyWhatHasNoPageHoweverOldTheOthersAre() {
+        val now = System.currentTimeMillis()
+        // A page read four hours ago: old, and left alone — refreshing it is the
+        // engine's work, and its results arrive by sync.
+        writeSeriesEntry(home, seriesCacheKey("$NU/series/kept/"),
+            seriesEntryJson(SeriesPage(title = "Kept", description = "d"), 1, now - 4 * WALK_MAX_AGE_MS))
+        holder = ListStateHolder(store, home, walkSeriesPages = true)
+        syncList()
+
+        // Only the row with no page is read.
+        readNextSeriesPage(loadsBefore = 1) { cachedPages() > 1 }
+        assertEquals(listOf(LIST_URL, SH_URL), session().loaded)
+        assertEquals(listOf("Kept"), titles())
+        assertTrue("a walk stamps the last walk", await { !walkIsStale(store) })
+
+        // Three hours on, a scrape finds nothing without a page: the site is asked for the list only.
+        markWalked(store, System.currentTimeMillis() - WALK_MAX_AGE_MS - 1_000)
+        scrapeAgain(loadsBefore = 2)
+        repeat(2) {
+            platform.advance(PACING_GAP_MS + 1)
+            platform.runPosted()
+            session().finishLoaded()
+        }
+        Thread.sleep(300)
+        platform.runPosted()
+        assertEquals(listOf(LIST_URL, SH_URL, "$LIST_URL?list=$LIST_ID"), session().loaded)
+    }
+
+    @Test
+    fun nothingStaleToReadStillStampsTheWalk() {
+        val now = System.currentTimeMillis()
+        writeSeriesEntry(home, seriesCacheKey(SH_URL), seriesEntryJson(SeriesPage(title = "SH Series", description = "d",
+            releases = listOf(Release(chapter = "c1", group = "Original", date = "", url = "https://www.scribblehub.com/read/1/"))), 1, now))
+        writeSeriesEntry(home, seriesCacheKey("$NU/series/kept/"), seriesEntryJson(SeriesPage(title = "Kept", description = "d"), 1, now))
+        holder = ListStateHolder(store, home, walkSeriesPages = true)
+        // The cached page says what the SH row is: it drops at the parse, before any walk.
+        syncList(expected = listOf("Kept"))
+        repeat(2) {
+            platform.advance(PACING_GAP_MS + 1)
+            platform.runPosted()
+            session().finishLoaded()
+        }
+        Thread.sleep(300)
+        platform.runPosted()
+
+        assertEquals("nothing to ask the site", listOf(LIST_URL), session().loaded)
+        assertTrue("…and the walk counts as made all the same", await { !walkIsStale(store) })
+        assertEquals(listOf("Kept"), titles())
+    }
+
+    /** A later scrape of the same list (the walk's gate is asked again). */
+    private fun scrapeAgain(loadsBefore: Int) {
+        holder!!.scrape()
+        assertTrue("the list page never loaded again", await { pumpUntilLoaded(loadsBefore + 1) })
+    }
+
     /** The list sync: its one page loads, finishes and parses. */
-    private fun syncList() {
+    private fun syncList(expected: List<String> = listOf("SH Series", "Kept")) {
         holder!!.scrape()
         assertTrue("the list page never loaded", await { pumpUntilLoaded(1) })
-        assertTrue("the list never parsed", await { titles() == listOf("SH Series", "Kept") })
+        assertTrue("the list never parsed", await { titles() == expected })
     }
 
     /**
      * The walk's next series page: its request waits for the pacing gap unless
      * it is the walk's first; then it loads, is read and cached.
      */
-    private fun readNextSeriesPage(loadsBefore: Int, cachedBefore: Int) {
-        assertTrue("the walk never asked for the next page", await { platform.hasPosted() || platform.hasDelayed() })
-        if (platform.hasDelayed()) platform.advance(PACING_GAP_MS + 1)
+    private fun readNextSeriesPage(loadsBefore: Int, landed: () -> Boolean) {
         assertTrue("the page never loaded", await { pumpUntilLoaded(loadsBefore + 1) })
-        assertTrue("the page was never cached", await { cachedPages() > cachedBefore })
+        assertTrue("the page's verdict never landed", await(15_000, landed))
     }
 
     /**
      * Run what the browser's thread has queued — not only the request, also
-     * whatever a finished load left behind — and finish every page it loaded:
-     * true once [loads] pages have been loaded in all.
+     * whatever a finished load left behind — let a pacing wait end, and finish
+     * every page it loaded: true once [loads] pages have been loaded in all.
      */
     private fun pumpUntilLoaded(loads: Int): Boolean {
+        repeat(2) {
+            platform.runPosted()
+            platform.sessions.lastOrNull()?.finishLoaded()
+            if (platform.hasDelayed()) platform.advance(PACING_GAP_MS + 1)
+        }
         platform.runPosted()
-        val browser = platform.sessions.lastOrNull() ?: return false
-        browser.finishLoaded()
-        return browser.loaded.size >= loads
+        platform.sessions.lastOrNull()?.finishLoaded()
+        return (platform.sessions.lastOrNull()?.loaded?.size ?: 0) >= loads
     }
 
     private fun session() = platform.sessions.single()
     private fun titles() = holder!!.listNovels.map { it.title }
-    private fun cachedPages() = home.resolve("series_cache").listFiles()?.size ?: 0
+    /** Entry files only: the folder holds the index beside them. */
+    private fun cachedPages() = home.resolve("series_cache").listFiles().orEmpty().count { isSeriesKey(it.name.removeSuffix(".json")) }
 
     /** True once [cond] holds, waited for on this thread: the holder's work lands on others. */
     private fun await(timeoutMs: Long = 15_000, cond: () -> Boolean): Boolean {

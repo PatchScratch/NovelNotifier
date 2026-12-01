@@ -301,8 +301,7 @@ class SyncEngineService : Service() {
                 row.copy(coverUrl = oldCoverByUrl[row.seriesUrl].orEmpty())
             } else row
         }
-        val nextMap = putExclusiveList(snap.novelsByList, job.key, withCovers)
-        saveListSnapshot(this, snap.copy(novelsByList = nextMap))
+        saveListSnapshot(this, withListReplaced(snap, job.key, withCovers))
 
         if (changed.isNotEmpty()) {
             val notifyOff = loadIdSet(prefs, "list_notify_off")
@@ -358,11 +357,10 @@ class SyncEngineService : Service() {
             }
             val firstList = parsed.lists.first()
             val stamped = stampChapterTimes(emptyList(), parsed.novels)
-            val nextMap = putExclusiveList(snap.novelsByList, firstList.id, stamped)
             val mergedLists = parsed.lists.fold(snap.lists) { acc, l ->
                 if (acc.any { it.id == l.id }) acc else acc + l
             }
-            saveListSnapshot(this, snap.copy(lists = mergedLists, novelsByList = nextMap))
+            saveListSnapshot(this, withListReplaced(snap.copy(lists = mergedLists), firstList.id, stamped))
             DebugLog.log("SYNC", "discovered ${parsed.lists.size} lists; first '${firstList.name}' rows=${parsed.novels.size}")
             val known = SyncQueue.load(this).map { it.id }.toSet()
             val followUps = parsed.lists
@@ -379,9 +377,8 @@ class SyncEngineService : Service() {
                     row.copy(coverUrl = oldCoverByUrl[row.seriesUrl].orEmpty())
                 } else row
             }
-            val nextMap = putExclusiveList(snap.novelsByList, job.key, withCovers)
             val lists = if (snap.lists.any { it.id == job.key }) snap.lists else snap.lists + ReadingList(job.key, job.title)
-            saveListSnapshot(this, snap.copy(lists = lists, novelsByList = nextMap))
+            saveListSnapshot(this, withListReplaced(snap.copy(lists = lists), job.key, withCovers))
             // Stash every usable cover URL we just learned.
             val learned = withCovers.filter { usableCoverUrl(it.coverUrl).isNotBlank() }
             val updatedCovers = coverCache.toMutableMap()
@@ -438,6 +435,8 @@ class SyncEngineService : Service() {
             maxPage = maxPage
         )
         saveSeriesCache(this, job.seriesUrl, page, maxOf(job.nextPage, cachedPair?.second ?: 0))
+        // A read of series pages is a walk: the other devices learn of it by sync.
+        markWalked(getSharedPreferences("novel_prefs", MODE_PRIVATE).store)
         // Carry the site's read ticks into last_read (merge keeps the higher chapter).
         val siteRead = highestReadRelease(merged)
         if (siteRead != null) {

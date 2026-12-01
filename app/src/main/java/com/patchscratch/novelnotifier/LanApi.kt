@@ -58,6 +58,18 @@ import java.util.Collections
  *   POST /api/v1/book/delete          {bookId, mode: remove|trash}
  *   POST /api/v1/library/rename       {libraryId, name}
  *   POST /api/v1/sync                 {clientId, cursor, limit?, push:[change…]}   (Batch 4 — additive)
+ *   GET  /api/v1/nu/manifest          → NU data held here: series entries {key, at, pages, bytes}, cover keys, stamps   (Batch 8 — additive)
+ *   GET  /api/v1/nu/snapshot          → the NU list snapshot, the whitelisted NU prefs, the stamps
+ *   POST /api/v1/nu/pull              {keys[], maxBytes?} → entries [{key, at, json}], more[]
+ *   POST /api/v1/nu/push              {now, entries?, list?, prefs?, stamps?} → applied, fresher[]
+ *   GET  /api/v1/nu/cover/{key}       → cover bytes or 404
+ *
+ * The NU endpoints above are the Novel Updates data sync (NuSyncService over
+ * the shared NuCacheSync): a desktop takes what the phone read last and
+ * sends what it read fresher, so neither asks the site again needlessly.
+ * Nothing there carries the login or the feeds. A key is digits only, and
+ * no request or reply is larger than NuCacheSync.MAX_BYTES — the length is
+ * checked from the header before any body is read.
  *
  * /api/v1/sync is two-way translation sync (TranslationSyncService): the
  * caller's changes are applied through the stores' own locked paths and
@@ -161,6 +173,14 @@ class LanApiServer(private val ctx: Context) : NanoHTTPD("0.0.0.0", LanApi.PORT)
                     library(path.removePrefix("/api/v1/library/"))
                 session.method == Method.GET && path.startsWith("/api/v1/cover/") ->
                     cover(path.removePrefix("/api/v1/cover/"))
+                session.method == Method.GET && path == "/api/v1/nu/manifest" ->
+                    ok { put("manifest", nuSync().manifest()) }
+                session.method == Method.GET && path == "/api/v1/nu/snapshot" ->
+                    ok { put("snapshot", nuSync().snapshot()) }
+                session.method == Method.GET && path.startsWith("/api/v1/nu/cover/") ->
+                    nuCover(path.removePrefix("/api/v1/nu/cover/"))
+                session.method == Method.POST && path.startsWith("/api/v1/nu/") ->
+                    postNu(path.removePrefix("/api/v1/nu/"), session)
                 session.method == Method.POST && path.startsWith("/api/v1/") ->
                     post(path.removePrefix("/api/v1/"), body(session))
                 else -> json(Response.Status.NOT_FOUND, JSONObject().put("ok", false).put("error", "not found"))
@@ -210,6 +230,7 @@ class LanApiServer(private val ctx: Context) : NanoHTTPD("0.0.0.0", LanApi.PORT)
         put("apiVersion", LanApi.API_VERSION)
         // Additive capability flags: a companion checks before it uses them.
         put("sync", 1)
+        put("nu", 1)
         put("port", LanApi.PORT)
         put("libraries", JSONArray().apply {
             LocalLibraryStore.libraries(ctx).forEach {
@@ -265,6 +286,50 @@ class LanApiServer(private val ctx: Context) : NanoHTTPD("0.0.0.0", LanApi.PORT)
         val bytes = f.readBytes()
         return newFixedLengthResponse(Response.Status.OK, "image/jpeg",
             java.io.ByteArrayInputStream(bytes), bytes.size.toLong())
+    }
+
+    // ------------------------------------------------NU data sync (additive)
+
+    private fun nuSync() =
+        NuSyncService(ctx.filesDir, ctx.getSharedPreferences("novel_prefs", Context.MODE_PRIVATE).store)
+
+    private fun nuCover(key: String): Response {
+        val f = nuSync().cover(key.trim())
+            ?: return json(Response.Status.NOT_FOUND, JSONObject().put("ok", false).put("error", "no cover"))
+        val bytes = f.readBytes()
+        return newFixedLengthResponse(Response.Status.OK, NuCacheSync.coverMime(f),
+            java.io.ByteArrayInputStream(bytes), bytes.size.toLong())
+    }
+
+    /**
+     * The NU data sync's POSTs: "pull" answers entries, "push" merges a
+     * bundle. Nothing larger than NuCacheSync.MAX_BYTES is ever read — the
+     * length is checked from the header before the body is — and the body is
+     * not logged: it carries whole series pages and the NU prefs.
+     */
+    private fun postNu(op: String, session: IHTTPSession): Response {
+        val declared = session.headers["content-length"]?.trim()?.toLongOrNull() ?: 0L
+        if (declared > NuCacheSync.MAX_BYTES) {
+            DebugLog.log("LANAPI", "post nu/$op refused: a body of $declared bytes")
+            return json(Response.Status.PAYLOAD_TOO_LARGE,
+                JSONObject().put("ok", false).put("error", "body too large"))
+        }
+        val service = nuSync()
+        return try {
+            val body = body(session)
+            when (op) {
+                "pull" -> ok { put("bundle", service.pull(body)) }
+                "push" -> {
+                    val reply = service.push(body)
+                    DebugLog.log("LANAPI", "nu push: ${body.optJSONArray("entries")?.length() ?: 0} entries, " +
+                        "applied=${reply.optJSONObject("applied")}")
+                    ok { put("result", reply) }
+                }
+                else -> bad("unknown operation")
+            }
+        } catch (e: IllegalArgumentException) {
+            bad(e.message ?: "bad request")
+        }
     }
 
     // ------------------------------------------------------------- mutations

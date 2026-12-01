@@ -11,9 +11,10 @@ import java.io.File
  */
 class NuHolders(prefs: KeyValueStore, files: File, host: NuHost = NuHost.NONE) {
     // No sync engine walks the series pages here yet, so the list holder
-    // walks a synced list's uncached series itself: Scribble Hub series are
-    // blocked on the desktop as completely as on the phone.
-    val list = ListStateHolder(prefs, files, scanUncachedRows = true)
+    // walks a synced list's stale series itself — at most once every three
+    // hours: Scribble Hub series are blocked on the desktop as completely as
+    // on the phone, without asking the site again needlessly.
+    val list = ListStateHolder(prefs, files, walkSeriesPages = true)
     val detail = NovelDetailStateHolder(prefs, files)
     val search = SearchStateHolder()
     val nu = NuStore(prefs, files, host)
