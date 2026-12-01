@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.patchscratch.novelnotifier.BackDispatcher
+import com.patchscratch.novelnotifier.DebugLog
 import com.patchscratch.novelnotifier.JsonPrefs
 import com.patchscratch.novelnotifier.KeyValueStore
 import com.patchscratch.novelnotifier.LocalBackDispatcher
@@ -52,8 +53,12 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import org.jetbrains.skia.Image
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -143,13 +148,134 @@ class AppState {
     var nuView by mutableStateOf(System.getProperty("novelnotifier.startView") == "nu")
     val desktopHome = File(System.getProperty("user.home"), ".novelnotifier-desktop")
     val nuPrefs: KeyValueStore by lazy { JsonPrefs(File(desktopHome, "prefs.json")) }
-    val nu: NuHolders by lazy { NuHolders(nuPrefs, desktopHome, DesktopNuHost()) }
+    // Rebuilt after a sync with the phone, so the screens read what was taken.
+    var nu by mutableStateOf<NuHolders?>(null)
+        private set
+    fun nuHolders(): NuHolders = nu ?: NuHolders(nuPrefs, desktopHome, DesktopNuHost()).also { nu = it }
+    fun rebuildNu() {
+        nu?.close()
+        nu = NuHolders(nuPrefs, desktopHome, DesktopNuHost())
+    }
+    // The Novel Updates data sync (Batch 8): the phone's lists, series pages and
+    // covers are taken on connect, so this computer asks the site for nothing the
+    // phone already read; then this computer's fresher pages are given back.
+    val nuSync: LocalNuSync by lazy { LocalNuSync(desktopHome, nuPrefs) }
+    var nuSyncState by mutableStateOf<NuSyncUi>(NuSyncUi.Idle)
+    /** The data-first gate: open from a connect until the first sync after it ends, is given up on, or stalls. */
+    var nuTakePhoneData by mutableStateOf(false)
     // System back on the desktop: Escape, routed to whichever screen is on top.
     val back = BackDispatcher()
     // The conflict copy being compared, in the lock files; null when no dialog is up.
     var localCompare by mutableStateOf<CompareRequest?>(null)
     // The translated paragraph being corrected, in the open chapter; null when no dialog is up.
     var localEditing by mutableStateOf<Int?>(null)
+}
+
+/** What the NU data sync is doing: the NU pane's line, and the data-first gate. */
+sealed interface NuSyncUi {
+    data object Idle : NuSyncUi
+    data class Running(val line: String) : NuSyncUi
+    data class Done(val report: LocalNuSync.Report, val at: Long) : NuSyncUi
+    data class Failed(val message: String, val at: Long) : NuSyncUi
+}
+
+private val nuSyncCancel = AtomicBoolean(false)
+
+/** A sync that makes no progress this long stops, and the NU pane proceeds on this computer's data. */
+private const val NU_SYNC_STALL_MS = 60_000L
+
+/**
+ * One NU data sync with the paired phone. On a connect it opens the
+ * data-first gate, which closes when the sync ends, is given up on, or
+ * stalls. Blocking work runs on IO; the state is set on the main thread.
+ */
+fun syncNuNow(state: AppState, onConnect: Boolean) {
+    val api = state.api ?: return
+    if (state.nuSyncState is NuSyncUi.Running) return
+    if (onConnect) state.nuTakePhoneData = true
+    state.nuSyncState = NuSyncUi.Running("Taking the phone's Novel Updates data…")
+    nuSyncCancel.set(false)
+    val lastProgress = AtomicLong(System.currentTimeMillis())
+    val stall = CoroutineScope(Dispatchers.Main).launch {
+        while (state.nuSyncState is NuSyncUi.Running) {
+            delay(5_000)
+            if (System.currentTimeMillis() - lastProgress.get() > NU_SYNC_STALL_MS) {
+                DebugLog.log("NU-SYNC", "no progress for ${NU_SYNC_STALL_MS / 1000} s — stopping the sync")
+                nuSyncCancel.set(true)
+                break
+            }
+        }
+    }
+    CoroutineScope(Dispatchers.IO).launch {
+        val report = state.nuSync.sync(
+            api,
+            progress = { line ->
+                lastProgress.set(System.currentTimeMillis())
+                CoroutineScope(Dispatchers.Main).launch {
+                    if (state.nuSyncState is NuSyncUi.Running) state.nuSyncState = NuSyncUi.Running(line)
+                }
+            },
+            cancelled = { nuSyncCancel.get() }
+        )
+        stall.cancel()
+        withContext(Dispatchers.Main) {
+            state.rebuildNu()
+            state.nuSyncState = if (report.failed != null) {
+                NuSyncUi.Failed(report.failed, System.currentTimeMillis())
+            } else {
+                NuSyncUi.Done(report, System.currentTimeMillis())
+            }
+            state.nuTakePhoneData = false
+        }
+    }
+}
+
+/** "Use this computer's data instead": the gate closes, and a running sync stops at its next step. */
+fun useOwnNuData(state: AppState) {
+    nuSyncCancel.set(true)
+    state.nuTakePhoneData = false
+}
+
+/** With a phone saved and none connected, one quiet attempt: a failure changes nothing. */
+private fun connectAtStart(state: AppState) {
+    val config = state.config
+    if (state.api != null || !config.valid) return
+    CoroutineScope(Dispatchers.IO).launch {
+        try {
+            val candidate = CompanionApi("http://" + config.host.trim(), config.token)
+            val status = withTimeout(10_000) { candidate.status(timeoutMs = 8_000) }
+            withContext(Dispatchers.Main) {
+                if (state.api == null) {
+                    state.api = candidate
+                    state.status = status
+                }
+            }
+        } catch (_: Exception) {
+            // Quiet: the connect screen is where a failure is shown.
+        }
+    }
+}
+
+/** Shown in place of the NU pane while the phone's data is being taken after a connect. */
+@Composable
+private fun NuDataGate(state: AppState) {
+    Column(Modifier.fillMaxSize().padding(24.dp)) {
+        Text("Novel Updates", style = MaterialTheme.typography.titleMedium)
+        Text(
+            (state.nuSyncState as? NuSyncUi.Running)?.line ?: "Taking the phone's Novel Updates data…",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Text(
+            "The phone's lists, series pages and covers are taken before this computer " +
+                "asks the site for anything (Wayne's rule, 2026-12-01).",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+        TextButton(onClick = { useOwnNuData(state) }, modifier = Modifier.padding(top = 8.dp)) {
+            Text("Use this computer's data instead")
+        }
+    }
 }
 
 /** Series currently visible under filter+query+sort (pure in-memory). */
@@ -1258,6 +1384,9 @@ fun App(state: AppState) {
             BrowserSmoke.maybeRun(state.web)
         }
     }
+    // With a phone saved and none connected, one quiet attempt to connect — a
+    // failure changes nothing, and the connect screen stays as it was.
+    LaunchedEffect(Unit) { connectAtStart(state) }
     MaterialTheme(colorScheme = lightColorScheme()) {
         // A page on screen (Batch 7f): the desktop's browsers come from the engine,
         // and Compose paints them — until Chromium is up, a page goes nowhere.
@@ -1268,26 +1397,31 @@ fun App(state: AppState) {
                 if (browserState is BrowserState.Ready) state.web.newPaintedSession() else NowherePage()
             }
         }
+        // The NU holders, and the composition keyed on them: after a sync with the
+        // phone rebuilds them, every screen starts again on what was taken.
+        val holders = state.nuHolders()
         CompositionLocalProvider(
             LocalVisiblePageFactory provides paintedPageFactory,
             LocalWebPaneHost provides { page, modifier -> PaintedPage(page, modifier) },
             // What the shared NU screens read; the phone's MainActivity provides the same at its root.
             LocalFiles provides state.desktopHome,
             LocalPrefs provides state.nuPrefs,
-            LocalListState provides state.nu.list,
-            LocalNovelDetailState provides state.nu.detail,
-            LocalSearchState provides state.nu.search,
+            LocalListState provides holders.list,
+            LocalNovelDetailState provides holders.detail,
+            LocalSearchState provides holders.search,
             LocalBackDispatcher provides state.back
         ) {
+            key(holders) {
             // A verification launch only: the painted page under a bar of the app's own.
             val paintedSmoke = System.getProperty("novelnotifier.paintedSmoke").orEmpty().trim()
             if (paintedSmoke.isNotEmpty()) {
                 PaintedSmoke(paintedSmoke)
-                return@CompositionLocalProvider
+                return@key
             }
             Box(Modifier.fillMaxSize()) {
                 AppBody(state, browserState is BrowserState.Ready)
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
+            }
             }
         }
     }
@@ -1300,7 +1434,13 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
     // before Chromium is up — its first composition scrapes, and there is no browser to scrape
     // with until then (the phone's WebView is always there; the desktop's is not).
     if (state.nuView) {
-        if (browserReady) NuPane(state) else Text("Bringing up the browser…", Modifier.padding(24.dp))
+        when {
+            !browserReady -> Text("Bringing up the browser…", Modifier.padding(24.dp))
+            // The phone's data first: while it is being taken after a connect, nothing of
+            // NU composes — and so nothing scrapes or walks the site.
+            state.nuTakePhoneData -> NuDataGate(state)
+            else -> NuPane(state)
+        }
         return
     }
     // The desktop's own library stands on its own — with or without a phone.
@@ -1319,6 +1459,9 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
             connected?.libraries?.firstOrNull()?.id ?: "default"
         }
         if (state.data == null) loadLibrary(state, id)
+        // The phone's Novel Updates data is taken first (Wayne, 2026-12-01): once per
+        // connect, where the phone's app serves it.
+        if ((connected?.nu ?: 0) >= 1) syncNuNow(state, onConnect = true)
     }
 
     Scaffold(

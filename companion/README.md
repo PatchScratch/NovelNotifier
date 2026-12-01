@@ -123,10 +123,25 @@ reading is on the phone for now; the drawer's **Settings** is a small sheet
 with the login and logout; the hidden (18+) unlock is not here yet, though
 lists already flagged hidden on this computer stay hidden. The Lists window
 offers no Scribble Hub scan; instead, after a list sync, the series whose
-page has not been read yet are walked one pacing gap apart, so a Scribble
-Hub series drops exactly as it does on the phone (the first walk of a long
-list takes a while: one page read every ten seconds). The chapter checks
-and notifications stay the phone's.
+page is missing or three hours old are walked one pacing gap apart, at most
+once every three hours, so a Scribble Hub series drops exactly as it does on
+the phone (the first walk of a long list takes a while: one page read every
+ten seconds). The chapter checks and notifications stay the phone's.
+
+**The phone's data first.** On connect — and from **Sync now**, on the line
+above the Novel Updates screens — the companion takes the phone's reading
+lists, series pages and covers over the network, then gives back the pages
+it read fresher itself. Nothing is deleted on either side: the fresher read
+wins, releases and equally fresh lists are unioned, and a page one side
+lacks is made from the other. The login and the RSS feeds never travel —
+each device signs in itself. So a new install asks the site for nothing the
+phone already read, and walks only for what is still missing; while the data
+is being taken after a connect, the Novel Updates screen waits (with **Use this computer's data instead**, and by itself after
+a minute without progress). Every request is capped at 4 MiB and checked
+from its header before anything is read; a transfer cut off simply
+continues at the next sync. With a phone saved, the companion also tries
+once to connect when it starts. It needs a phone app that serves the sync
+(`status` reports `nu: 1`); an older one pairs as before.
 
 **First use.** Sign in from the drawer's **Settings → Log in**. The login
 page is a real browser page painted inside the window — the app's answer to
@@ -159,7 +174,15 @@ session, through the app's own scripts, and prints what the parsers read
 (counts, never a page). It stops at a Cloudflare check — only a person can
 pass one. `nuDesktopProbe` does the same for the site's public pages. A
 signed-out reading-list page has no list on any layout: only a signed-in
-session says whether a scraper reads a layout.
+session says whether a scraper reads a layout. The data sync is checked the
+same way, with no browser and so no request to the site:
+
+```bash
+./gradlew nuSyncCheck --args="<a scratch home> <a 0600 config with the phone's host and token>"
+```
+
+It runs the sync twice into the scratch home and prints what each moved —
+the second should move nothing. Shred the config afterwards.
 
 ## What 0.2.0 changed
 
@@ -204,7 +227,8 @@ On the phone: Settings → **Desktop companion** → enable, note the
 `http://<ip>:8790` address and the pairing token, and type both into the
 companion's connect screen. The pairing config is saved locally under
 `~/.novelnotifier-companion.json` (host, token, the last library and the
-Size setting; never synced).
+Size setting; never synced). With a phone saved, the companion tries once
+to connect when it starts; a failure is silent and the connect screen stays.
 
 Writing your own client? The API's JSON is UTF-8 and a request must say so
 in its Content-Type (`application/json; charset=utf-8`): the phone's server

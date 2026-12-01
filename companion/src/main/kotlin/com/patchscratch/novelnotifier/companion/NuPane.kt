@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.patchscratch.novelnotifier.AppBackHandler
 import com.patchscratch.novelnotifier.ChallengeOverlay
@@ -38,6 +40,9 @@ import com.patchscratch.novelnotifier.SiteClient
 import com.patchscratch.novelnotifier.SiteSearchScreen
 import com.patchscratch.novelnotifier.loadIdSet
 import com.patchscratch.novelnotifier.usableCoverUrl
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 import org.cef.network.CefCookieManager
 
@@ -72,7 +77,7 @@ private const val THIS_COMPUTER = "local:this-computer"
  */
 @Composable
 fun NuPane(state: AppState) {
-    val holders = state.nu
+    val holders = state.nuHolders()
     val nu = holders.nu
     val prefs = LocalPrefs.current
     val router = remember { Router() }
@@ -93,7 +98,10 @@ fun NuPane(state: AppState) {
         if (cached.isNotBlank() && usableCoverUrl(novel.coverUrl).isBlank()) novel.copy(coverUrl = cached) else novel
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        // The phone's data: a line on what the last sync took, and Sync now.
+        NuSyncRow(state)
+        Box(Modifier.fillMaxSize()) {
         when (val route = router.top) {
             is Route.Home -> NovelListScreen(
                 rssNovels = nu.novels,
@@ -192,6 +200,7 @@ fun NuPane(state: AppState) {
         challenge?.let { ChallengeOverlay(challenge = it, onSolved = { SiteClient.clearCloudflare(it.site) }) }
 
         SnackbarHost(hostState = notices, modifier = Modifier.align(Alignment.BottomCenter))
+        }
     }
 
     if (showSettings) {
@@ -247,3 +256,37 @@ private fun NuSettingsSheet(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
+
+/** One line over the NU screens: what the last sync with the phone took, and Sync now. */
+@Composable
+private fun NuSyncRow(state: AppState) {
+    val api = state.api
+    val last = remember { state.nuSync.last() }
+    val line = when (val s = state.nuSyncState) {
+        is NuSyncUi.Running -> s.line
+        is NuSyncUi.Done -> "${clock(s.at)} · ${s.report.summary()}"
+        is NuSyncUi.Failed -> "${clock(s.at)} · ${s.message}"
+        NuSyncUi.Idle -> last?.let { "${clock(it.at)} · ${it.report.summary()}" }.orEmpty()
+    }
+    if (api == null && line.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            line.ifEmpty { "No phone paired: this computer asks the site itself." },
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (api != null) {
+            TextButton(
+                onClick = { syncNuNow(state, onConnect = false) },
+                enabled = state.nuSyncState !is NuSyncUi.Running
+            ) { Text("Sync now") }
+        }
+    }
+}
+
+private fun clock(at: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))

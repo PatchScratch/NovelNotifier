@@ -107,6 +107,17 @@ tasks.register<JavaExec>("nuIdentityCheck") {
     jvmArgs(JCEF_JVM_ARGS)
 }
 
+// The Novel Updates data sync against a paired phone, with no window and no
+// browser — and so no request to the site: it runs the sync twice into a
+// scratch home and prints what each moved (shred the config afterwards):
+//   ./gradlew nuSyncCheck --args="<scratch home> <a 0600 config with the phone's host and token>"
+tasks.register<JavaExec>("nuSyncCheck") {
+    group = "verification"
+    description = "Runs the Novel Updates data sync twice against a paired phone into a scratch home and reports what each moved."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.patchscratch.novelnotifier.companion.NuSyncCheckKt")
+}
+
 compose.desktop {
     application {
         mainClass = "com.patchscratch.novelnotifier.companion.MainKt"

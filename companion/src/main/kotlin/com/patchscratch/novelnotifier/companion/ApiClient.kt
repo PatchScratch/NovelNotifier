@@ -17,7 +17,7 @@ class ApiException(message: String, val status: Int = 0) : Exception(message)
  * phone builds responses with, so the contract has one implementation
  * language end to end.
  */
-class CompanionApi(baseUrl: String, private val token: String) {
+class CompanionApi(baseUrl: String, private val token: String) : NuPhone {
 
     private val base = baseUrl.trimEnd('/')
     private val http: HttpClient = HttpClient.newBuilder()
@@ -72,7 +72,8 @@ class CompanionApi(baseUrl: String, private val token: String) {
             port = o.optInt("port"),
             libraries = o.optJSONArray("libraries").toObjList().map {
                 LibRef(it.optString("id"), it.optString("name"))
-            }
+            },
+            nu = o.optInt("nu", 0)
         )
     }
 
@@ -132,6 +133,33 @@ class CompanionApi(baseUrl: String, private val token: String) {
      */
     fun sync(body: JSONObject): JSONObject =
         JSONObject(request("/api/v1/sync", "POST", body.toString(), timeoutMs = 180_000))
+
+    // ------------------------------------------------ Novel Updates data sync (additive)
+
+    /** GET nu/manifest: every series entry with its read time and size, every cover key, the stamps. */
+    override fun nuManifest(): JSONObject = JSONObject(request("/api/v1/nu/manifest")).getJSONObject("manifest")
+
+    /** GET nu/snapshot: the phone's list snapshot, its whitelisted NU prefs, the stamps. */
+    override fun nuSnapshot(): JSONObject = JSONObject(request("/api/v1/nu/snapshot")).getJSONObject("snapshot")
+
+    /** POST nu/pull — the asked entries, as many as fit in [maxBytes]; the rest come back under "more". */
+    override fun nuPull(keys: List<String>, maxBytes: Int): JSONObject = JSONObject(request("/api/v1/nu/pull", "POST",
+        JSONObject().put("keys", org.json.JSONArray(keys)).put("maxBytes", maxBytes).toString(), timeoutMs = 120_000)).getJSONObject("bundle")
+
+    /** POST nu/push — this computer's bundle, merged on the phone; answers what it applied. */
+    override fun nuPush(bundle: JSONObject): JSONObject =
+        JSONObject(request("/api/v1/nu/push", "POST", bundle.toString(), timeoutMs = 120_000)).getJSONObject("result")
+
+    /** One of the phone's NU cover files, or null. */
+    override fun nuCover(key: String): ByteArray? = try {
+        val req = HttpRequest.newBuilder()
+            .uri(URI.create("$base/api/v1/nu/cover/$key"))
+            .timeout(Duration.ofSeconds(10))
+            .header("Authorization", "Bearer $token")
+            .GET().build()
+        val resp = http.send(req, HttpResponse.BodyHandlers.ofByteArray())
+        if (resp.statusCode() == 200) resp.body() else null
+    } catch (_: Exception) { null }
 
     // ------------------------------------------------------------ mutations
 
