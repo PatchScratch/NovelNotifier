@@ -10,7 +10,10 @@ import java.io.File
  * its parameters). [close] ends them all.
  */
 class NuHolders(prefs: KeyValueStore, files: File, host: NuHost = NuHost.NONE) {
-    val list = ListStateHolder(prefs, files)
+    // No sync engine walks the series pages here yet, so the list holder
+    // walks a synced list's uncached series itself: Scribble Hub series are
+    // blocked on the desktop as completely as on the phone.
+    val list = ListStateHolder(prefs, files, scanUncachedRows = true)
     val detail = NovelDetailStateHolder(prefs, files)
     val search = SearchStateHolder()
     val nu = NuStore(prefs, files, host)

@@ -65,7 +65,14 @@ interface ListState {
     fun close()
 }
 
-class ListStateHolder(private val prefs: KeyValueStore, private val files: File) : ListState {
+class ListStateHolder(
+    private val prefs: KeyValueStore,
+    private val files: File,
+    // True where no sync engine walks the series pages (the desktop): after a
+    // list sync the holder walks the list's uncached series itself, so a
+    // Scribble Hub series drops there as completely as on the phone.
+    private val scanUncachedRows: Boolean = false
+) : ListState {
 
     /** Its own scope, as a ViewModel's is: the main thread's, cancelled whole in [close]. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -341,6 +348,11 @@ class ListStateHolder(private val prefs: KeyValueStore, private val files: File)
                 )
                 persistLists()
                 pendingSideEffects = ListState.SideEffects(result.rssUrl, result.readRssUrl, lastReads)
+                // Where no sync engine walks the series pages for its own
+                // reasons, the walk that tells a Scribble Hub series drops
+                // them itself — over the rows just synced, never for a list
+                // whose updates are off.
+                if (scanUncachedRows && selectedListId !in updateOff) scanUncachedRowsOf(parsedNovels)
                 }
             }
         }
@@ -382,10 +394,7 @@ class ListStateHolder(private val prefs: KeyValueStore, private val files: File)
         }
         shScanStop = false
         scope.launch {
-            val targets = novelsByList.values.flatten()
-                .distinctBy { it.seriesUrl }
-                .filter { it.seriesUrl.isNotBlank() }
-                .filterNot { withContext(Dispatchers.IO) { loadSeriesCache(files, it.seriesUrl) != null } }
+            val targets = uncachedRows(novelsByList.values.flatten())
             if (targets.isEmpty()) {
                 status("No uncached series to scan")
                 return@launch
@@ -393,27 +402,9 @@ class ListStateHolder(private val prefs: KeyValueStore, private val files: File)
             shScan = ListState.ShScan(0, targets.size, running = true)
             status("Scanning for Scribble Hub series… 0/${targets.size}")
             DebugLog.log("SYNC", "sh scan start: ${targets.size} uncached series")
-            var purged = 0
-            targets.forEach { novel ->
-                if (shScanStop) return@forEach
-                try {
-                    val raw = scrapeSeriesPageSuspend(novel.seriesUrl)
-                    if (raw != null) {
-                        val page = parseSeriesPage(raw)
-                        withContext(Dispatchers.IO) {
-                            saveSeriesCache(files, novel.seriesUrl, page, 1)
-                        }
-                        if (page.releases.any { it.url.contains("scribblehub.com", ignoreCase = true) }) {
-                            purged++
-                            purgeShTitles(setOf(novel.title))
-                            DebugLog.log("SYNC", "sh scan: ${novel.title.take(40)} is Scribble Hub — purged")
-                        }
-                    }
-                } catch (e: Exception) {
-                    DebugLog.log("SYNC", "sh scan skipped ${novel.title.take(30)}", e)
-                }
-                shScan = shScan?.copy(done = (shScan?.done ?: 0) + 1)
-                status("Scanning for Scribble Hub series… ${shScan?.done}/${targets.size} · $purged purged")
+            val purged = walkForScribbleHub(targets, stop = { shScanStop }, stopOnChallenge = false) { done, purgedNow ->
+                shScan = shScan?.copy(done = done)
+                status("Scanning for Scribble Hub series… $done/${targets.size} · $purgedNow purged")
             }
             persistLists()
             listStatus = if (shScanStop) {
@@ -429,6 +420,89 @@ class ListStateHolder(private val prefs: KeyValueStore, private val files: File)
         }
     }
 
+    /**
+     * The same walk on its own, where no sync engine makes it for its own
+     * reasons (the desktop): after a list sync, the list's rows that have no
+     * cached series page yet are walked, and a Scribble Hub series drops the
+     * moment its verdict lands — so SH series are blocked there as completely
+     * as on the phone, whose engine caches every series page. A Cloudflare
+     * check ends the walk (the site is asking, not answering); a closed
+     * screen cancels it; the next sync takes up what is left. One walk at a
+     * time: a list that synced meanwhile waits for its next sync. Quiet — a
+     * line in the log, nothing on the screen.
+     */
+    private var walking = false
+
+    private fun scanUncachedRowsOf(rows: List<Novel>) {
+        if (walking) return
+        walking = true
+        scope.launch {
+            try {
+                val targets = uncachedRows(rows)
+                if (targets.isEmpty()) return@launch
+                DebugLog.log("SYNC", "sh walk start: ${targets.size} uncached series")
+                val purged = walkForScribbleHub(
+                    targets, stop = { false }, stopOnChallenge = true, onProgress = null
+                )
+                persistLists()
+                DebugLog.log("SYNC", "sh walk finished: purged $purged of ${targets.size} walked")
+            } finally {
+                walking = false
+            }
+        }
+    }
+
+    /** The rows of [rows] that have a series link and no cached series page. */
+    private suspend fun uncachedRows(rows: List<Novel>): List<Novel> =
+        rows.distinctBy { it.seriesUrl }
+            .filter { it.seriesUrl.isNotBlank() }
+            .filterNot { withContext(Dispatchers.IO) { loadSeriesCache(files, it.seriesUrl) != null } }
+
+    /**
+     * One paced series-page read per row through the SiteClient queue; each
+     * page-1 is cached; a row whose releases link Scribble Hub is dropped from
+     * every list as its verdict lands. [stop] is asked before each row; with
+     * [stopOnChallenge], a Cloudflare answer ends the walk after that row (the
+     * site is asking, not answering — the first answer raises no challenge
+     * state; only a repeat does). The number dropped is returned.
+     */
+    private suspend fun walkForScribbleHub(
+        targets: List<Novel>,
+        stop: () -> Boolean,
+        stopOnChallenge: Boolean,
+        onProgress: ((Int, Int) -> Unit)?
+    ): Int {
+        var purged = 0
+        var visited = 0
+        for (novel in targets) {
+            if (stop()) break
+            var challenged = false
+            try {
+                val result = scrapeSeriesPage(novel.seriesUrl)
+                challenged = result is SiteClient.ScrapeRequest.Result.Cloudflare
+                val raw = (result as? SiteClient.ScrapeRequest.Result.Success)?.html
+                    ?.let { unwrapJsResult(it).takeIf { text -> text.startsWith("{") } }
+                if (raw != null) {
+                    val page = parseSeriesPage(raw)
+                    withContext(Dispatchers.IO) {
+                        saveSeriesCache(files, novel.seriesUrl, page, 1)
+                    }
+                    if (page.releases.any { it.url.contains("scribblehub.com", ignoreCase = true) }) {
+                        purged++
+                        purgeShTitles(setOf(novel.title))
+                        DebugLog.log("SYNC", "sh scan: ${novel.title.take(40)} is Scribble Hub — purged")
+                    }
+                }
+            } catch (e: Exception) {
+                DebugLog.log("SYNC", "sh scan skipped ${novel.title.take(30)}", e)
+            }
+            visited++
+            onProgress?.invoke(visited, purged)
+            if (challenged && stopOnChallenge) break
+        }
+        return purged
+    }
+
     /** Remove rows by title from every list + the visible list + cover queue. */
     private fun purgeShTitles(titles: Set<String>) {
         novelsByList = novelsByList.mapValues { (_, rows) -> rows.filterNot { it.title in titles } }
@@ -438,9 +512,9 @@ class ListStateHolder(private val prefs: KeyValueStore, private val files: File)
         coverQueue = coverQueue.filterNot { it.title in titles }
     }
 
-    /** One paced series-page scrape through the SiteClient queue; null on
-     *  CF/error (the series is simply skipped — a later scan retries). */
-    private suspend fun scrapeSeriesPageSuspend(seriesUrl: String): String? =
+    /** One paced series-page read through the SiteClient queue, answered as
+     *  the queue answers it: success, Cloudflare or error. */
+    private suspend fun scrapeSeriesPage(seriesUrl: String): SiteClient.ScrapeRequest.Result =
         kotlinx.coroutines.suspendCancellableCoroutine { cont ->
             SiteClient.enqueue(SiteClient.Site.NU, SiteClient.ScrapeRequest(
                 url = seriesUrl.trimEnd('/') + "/",
@@ -448,13 +522,7 @@ class ListStateHolder(private val prefs: KeyValueStore, private val files: File)
                 timeoutMs = 45_000
             ) { result ->
                 if (!cont.isActive) return@ScrapeRequest
-                when (result) {
-                    is SiteClient.ScrapeRequest.Result.Success ->
-                        cont.resumeWith(
-                            Result.success(unwrapJsResult(result.html).takeIf { it.startsWith("{") })
-                        )
-                    else -> cont.resumeWith(Result.success(null))
-                }
+                cont.resumeWith(Result.success(result))
             })
         }
 

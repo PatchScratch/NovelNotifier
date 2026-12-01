@@ -124,6 +124,9 @@ kotlin {
         // desktop will.
         getByName("jvmTest").dependencies {
             implementation("org.readium.kotlin-toolkit:readium-streamer:3.4.0-jvm1")
+            // A state holder's scope runs on Main: the tests give it one
+            // (ListStateHolderShWalkTest drives the list holder itself).
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }

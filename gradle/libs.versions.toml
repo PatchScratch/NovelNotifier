@@ -39,6 +39,8 @@ androidx-compose-material3 = { group = "androidx.compose.material3", name = "mat
 # transitively via Readium — adding the module must not change the APK's
 # dependency set (confirmed from the release lint model, 2026-11-28).
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version = "1.11.0" }
+# The shared module's JVM tests only: a main dispatcher for a state holder's scope.
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version = "1.11.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

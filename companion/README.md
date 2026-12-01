@@ -122,9 +122,11 @@ Where it is thinner than the phone, it says so: a chapter tap answers that
 reading is on the phone for now; the drawer's **Settings** is a small sheet
 with the login and logout; the hidden (18+) unlock is not here yet, though
 lists already flagged hidden on this computer stay hidden. The Lists window
-offers no Scribble Hub scan, though Scribble Hub series are filtered from
-every Novel Updates view here the same way as on the phone. The chapter
-checks and notifications stay the phone's.
+offers no Scribble Hub scan; instead, after a list sync, the series whose
+page has not been read yet are walked one pacing gap apart, so a Scribble
+Hub series drops exactly as it does on the phone (the first walk of a long
+list takes a while: one page read every ten seconds). The chapter checks
+and notifications stay the phone's.
 
 **First use.** Sign in from the drawer's **Settings → Log in**. The login
 page is a real browser page painted inside the window — the app's answer to

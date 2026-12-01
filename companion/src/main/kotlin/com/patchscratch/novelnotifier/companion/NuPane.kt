@@ -66,8 +66,9 @@ private const val THIS_COMPUTER = "local:this-computer"
  * reading is on the phone; the drawer's Settings is a small sheet with the
  * login and logout only; the SFW/NSFW unlock row is not shown (the gate is
  * not on the desktop yet), though lists already flagged hidden stay hidden;
- * and the Scribble Hub scan is not offered, though Scribble Hub rows are
- * filtered from every NU view here exactly as on the phone.
+ * and the Scribble Hub scan is not offered — after a list sync the list's
+ * uncached series are walked on their own here, so Scribble Hub rows drop
+ * exactly as they do on the phone, whose sync engine walks them.
  */
 @Composable
 fun NuPane(state: AppState) {
