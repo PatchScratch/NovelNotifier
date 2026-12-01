@@ -108,6 +108,8 @@ fun NovelListScreen(
     onToggleNsfw: () -> Unit = {},
     // False where the unlock does not exist (the desktop, until its gate is built): no row to press.
     showNsfwRow: Boolean = true,
+    // False where the Scribble Hub scan is not offered (the desktop — SH is no source of its own): no row to press.
+    showShScan: Boolean = true,
     hiddenLists: Set<String> = emptySet(),
     onHiddenLists: (Set<String>) -> Unit = {},
     pauseLocalCovers: Boolean = false,
@@ -172,6 +174,7 @@ fun NovelListScreen(
                 showListOptions = false
                 onEditLists()
             },
+            showShScan = showShScan,
             shScanLabel = vm.shScan?.let { "${it.done}/${it.total}" } ?: "",
             shScanRunning = vm.shScan?.running == true,
             onToggleShScan = { vm.toggleShScan() }

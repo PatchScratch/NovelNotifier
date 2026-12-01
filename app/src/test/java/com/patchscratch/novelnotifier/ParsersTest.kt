@@ -905,4 +905,51 @@ fun chapterExtract_tooFewParagraphsReturnsNull() {
         assertEquals(listOf("C"), result.novels.map { it.title })
     }
 
+    // --- the SH rule widened (Wayne, 2026-12-01): a cover on Scribble Hub's
+    // CDN names the row too — NU keeps an SH original's cover where the
+    // sister site hosts it. No NU view shows an SH series: the list, the
+    // live search, the finder grid behind Discover and the full search.
+
+    @Test
+    fun parseListPageResult_dropsScribblehubCoverRows() {
+        // NU's own chapter links on every row: only the cover tells the first.
+        val result = parseListPageResult(
+            listPayload(
+                "Dice===c12===https://www.novelupdates.com/series/dice/===https://cdn.scribblehub.com/seriesimg/mid/77/mid_1550965.jpg===c3===https://www.novelupdates.com/read/?rid=1===https://www.novelupdates.com/read/?rid=2",
+                "Lookalike===c5===https://www.novelupdates.com/series/lookalike/===//cdn.scribblehub.com.evil.example/mid.jpg===c1===https://www.novelupdates.com/read/?rid=3===",
+                "Kept===c9===https://www.novelupdates.com/series/kept/===https://cdn.novelupdates.com/imgmid/series_9.jpg===c2===https://www.novelupdates.com/read/?rid=4==="
+            )
+        )
+        assertEquals(listOf("Lookalike", "Kept"), result.novels.map { it.title })
+    }
+
+    @Test
+    fun parseSearchResults_dropsScribblehubCoverRows() {
+        fun row(slug: String, title: String, cover: String) =
+            "<li class=\"search_li_results\"><a class=\"a_search\" href=\"https://www.novelupdates.com/series/$slug/\">" +
+                "<img class=\"search_profile_image\" src=\"$cover\"/><span class=\"title\">$title</span></a></li>"
+        val results = parseSearchResults(
+            "<ul>" + row("dice", "Dice", "//cdn.scribblehub.com/seriesimg/mid/77/mid_1.jpg") +
+                row("builder", "Builder", "https://cdn.scribblehub.com/seriesimg/mid/83/mid_2.jpg") +
+                row("kept", "Kept", "//cdn.novelupdates.com/img/series_3.jpg") + "</ul>"
+        )
+        assertEquals(listOf("Kept"), results.map { it.title })
+        assertEquals("https://cdn.novelupdates.com/img/series_3.jpg", results[0].coverUrl)
+    }
+
+    @Test
+    fun parseFinderResults_dropsScribblehubCoverRows() {
+        val json = """
+            {"rows":[
+              {"t":"Dice","u":"https://www.novelupdates.com/series/dice/","i":"https://cdn.scribblehub.com/seriesimg/mid/77/mid_1.jpg"},
+              {"t":"Builder","u":"https://www.novelupdates.com/series/builder/","i":"//cdn.scribblehub.com/seriesimg/mid/83/mid_2.jpg"},
+              {"t":"Lookalike","u":"https://www.novelupdates.com/series/lookalike/","i":"//cdn.scribblehub.com.evil.example/mid.jpg"},
+              {"t":"Kept","u":"https://www.novelupdates.com/series/kept/","i":""}
+            ],"maxPage":7}
+        """.trimIndent()
+        val page = parseFinderResults(json)
+        assertEquals(listOf("Lookalike", "Kept"), page.results.map { it.title })
+        assertEquals(7, page.maxPage)
+    }
+
 }

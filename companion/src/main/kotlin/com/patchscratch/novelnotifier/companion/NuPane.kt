@@ -65,7 +65,9 @@ private const val THIS_COMPUTER = "local:this-computer"
  * Where the desktop is thinner it says so: a chapter tap answers that
  * reading is on the phone; the drawer's Settings is a small sheet with the
  * login and logout only; the SFW/NSFW unlock row is not shown (the gate is
- * not on the desktop yet), though lists already flagged hidden stay hidden.
+ * not on the desktop yet), though lists already flagged hidden stay hidden;
+ * and the Scribble Hub scan is not offered, though Scribble Hub rows are
+ * filtered from every NU view here exactly as on the phone.
  */
 @Composable
 fun NuPane(state: AppState) {
@@ -122,6 +124,7 @@ fun NuPane(state: AppState) {
                 onLastReads = { nu.mergeIncomingLastReads(it) },
                 nsfwUnlocked = false,
                 showNsfwRow = false,
+                showShScan = false,
                 hiddenLists = hiddenLists,
                 onHiddenLists = { next ->
                     hiddenLists = next

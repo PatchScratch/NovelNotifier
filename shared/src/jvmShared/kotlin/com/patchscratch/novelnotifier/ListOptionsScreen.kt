@@ -47,6 +47,8 @@ fun ListOptionsScreen(
     onSave: (Set<String>, Set<String>, Set<String>) -> Unit,
     onCancel: () -> Unit,
     onEditLists: () -> Unit = {},
+    // False where the Scribble Hub scan is not offered (the desktop): no row to press.
+    showShScan: Boolean = true,
     shScanLabel: String = "",
     shScanRunning: Boolean = false,
     onToggleShScan: () -> Unit = {}
@@ -150,15 +152,15 @@ fun ListOptionsScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                item {
+                // The probes are the phone's and, by default, so is the Scribble
+                // Hub scan; a platform with neither shows no Diagnostics section.
+                if (diagnostics.available || showShScan) item {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
                     Text(
                         text = "Diagnostics",
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
-                    // The probes are the phone's; a platform without them keeps the
-                    // section's other controls only.
                     if (diagnostics.available) {
                         TextButton(onClick = diagnostics::probeLibrary) {
                             Text(if (diagnostics.probing) "Probe running — see notification"
@@ -175,21 +177,23 @@ fun ListOptionsScreen(
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
                     }
-                    Text(
-                        text = "Scribble Hub-hosted series are ignored in the NU section. " +
-                            "The one-time scan visits every uncached series (politely paced) " +
-                            "and purges the SH-hosted ones from all lists.",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    TextButton(onClick = onToggleShScan) {
-                        Text(if (shScanRunning) shScanLabel.ifBlank { "Stop scan" } else "Scan & purge Scribble Hub series")
-                    }
-                    if (shScanRunning && shScanLabel.isNotBlank()) {
+                    if (showShScan) {
                         Text(
-                            text = shScanLabel,
-                            style = MaterialTheme.typography.bodySmall
+                            text = "Scribble Hub-hosted series are ignored in the NU section. " +
+                                "The one-time scan visits every uncached series (politely paced) " +
+                                "and purges the SH-hosted ones from all lists.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(bottom = 8.dp)
                         )
+                        TextButton(onClick = onToggleShScan) {
+                            Text(if (shScanRunning) shScanLabel.ifBlank { "Stop scan" } else "Scan & purge Scribble Hub series")
+                        }
+                        if (shScanRunning && shScanLabel.isNotBlank()) {
+                            Text(
+                                text = shScanLabel,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                 }
             }

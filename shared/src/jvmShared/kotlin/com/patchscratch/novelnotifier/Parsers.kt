@@ -212,11 +212,14 @@ fun parseListPageResult(
         if (bits.size == 2 && isRealListName(bits[1])) ReadingList(bits[0], bits[1]) else null
     }.distinctBy { it.name }
     val lastReads = mutableMapOf<String, Pair<String, String>>()
-    // Wayne's rule (2026-10-14): the NU section ignores anything from the
-    // Scribble Hub domain. SH-hosted series ride NU's lists with chapter
-    // links pointing at scribblehub.com; their unread badges (NU tick vs
-    // SH releases) ran into the hundreds. Detection = the row's latest-
-    // release link (7th payload field, added with the filter).
+    // Wayne's rule (2026-10-14, widened 2026-12-01): the NU section ignores
+    // anything from the Scribble Hub domain, which is no source of this
+    // app's. SH-hosted series ride NU's lists with chapter links pointing
+    // at scribblehub.com (their unread badges — NU tick vs SH releases —
+    // ran into the hundreds), and NU keeps an SH original's cover on the
+    // sister site's own CDN. Either names the row: the chapter link (7th
+    // payload field, added with the filter) or the cover (4th field). A
+    // series with neither is caught by its cached series page on sync.
     var droppedScribblehub = 0
     val novels = novelPart.split("|||").mapNotNull { item ->
         val bits = item.split("===", limit = 7)
@@ -224,7 +227,9 @@ fun parseListPageResult(
             val title = bits[0]
             val seriesUrl = bits.getOrNull(2).orEmpty()
             val siteLast = bits.getOrNull(4).orEmpty().trim()
-            if (isScribblehubUrl(bits.getOrNull(6)) || isScribblehubUrl(bits.getOrNull(5))) {
+            if (isScribblehubUrl(bits.getOrNull(6)) || isScribblehubUrl(bits.getOrNull(5)) ||
+                isScribblehubUrl(bits.getOrNull(3))
+            ) {
                 droppedScribblehub++
                 return@mapNotNull null
             }
@@ -269,9 +274,14 @@ fun parseListPageResult(
     return ListPageResult(lists, trimmed, lastReads, pickReleasesFeedUrl(feedUrls), pickReadFeedUrl(feedUrls))
 }
 
-/** Host check for the SH filter: any *.scribblehub.com link. */
+/**
+ * Host check for the SH rule: any *.scribblehub.com link or image, absolute
+ * or protocol-relative. A cover on that CDN is an SH original's — NU keeps
+ * it where the sister site hosts it, every other row's on its own.
+ */
 private fun isScribblehubUrl(url: String?): Boolean {
-    val u = url.orEmpty()
+    val raw = url.orEmpty().trim()
+    val u = if (raw.startsWith("//")) "https:$raw" else raw
     if (!u.startsWith("http")) return false
     val host = try {
         java.net.URI(u).host?.lowercase() ?: return false
@@ -467,7 +477,9 @@ data class SearchResult(
  * li.search_li_results rows, each with an a.a_search (series link) containing
  * an img.search_profile_image and a title span whose `search_hl` mark
  * highlights the match (see fixture-search-response.html). Tolerant of the
- * trailing character the endpoint appends.
+ * trailing character the endpoint appends. A row whose cover sits on
+ * Scribble Hub's CDN — an SH original, which is no source of this app's —
+ * is left out (Wayne's rule, 2026-12-01).
  */
 fun parseSearchResults(html: String): List<SearchResult> {
     if (html.isBlank() || !html.contains("search_li_results")) return emptyList()
@@ -484,7 +496,7 @@ fun parseSearchResults(html: String): List<SearchResult> {
             .replace("&amp;", "&")
             .replace(Regex("\\s+"), " ")
             .trim()
-        if (seriesUrl.contains("/series/") && title.isNotBlank()) {
+        if (seriesUrl.contains("/series/") && title.isNotBlank() && !isScribblehubUrl(cover)) {
             SearchResult(
                 title = title,
                 seriesUrl = seriesUrl,
@@ -542,7 +554,9 @@ fun parseChapterExtract(raw: String): ChapterExtract? {
 /**
  * Parse the JSON from finderPageJs() (series-finder grid rows). Bad or empty
  * input → an empty page with maxPage 1; callers show a retry, never an
- * empty-handed "no results".
+ * empty-handed "no results". A row whose cover sits on Scribble Hub's CDN
+ * is left out (the SH rule; NU's finder lists translated series only, so
+ * this is insurance).
  */
 fun parseFinderResults(json: String): FinderPage {
     if (json.isBlank() || json == "CF") return FinderPage(emptyList(), 1)
@@ -553,11 +567,12 @@ fun parseFinderResults(json: String): FinderPage {
             val row = arr.optJSONObject(i) ?: return@mapNotNull null
             val url = row.optString("u")
             val title = row.optString("t").trim().replace(Regex("\\s+"), " ")
-            if (url.contains("/series/") && title.isNotBlank()) {
+            val cover = row.optString("i")
+            if (url.contains("/series/") && title.isNotBlank() && !isScribblehubUrl(cover)) {
                 SearchResult(
                     title = title,
                     seriesUrl = url,
-                    coverUrl = row.optString("i").let { if (it.startsWith("//")) "https:$it" else it }
+                    coverUrl = cover.let { if (it.startsWith("//")) "https:$it" else it }
                 )
             } else null
         }
