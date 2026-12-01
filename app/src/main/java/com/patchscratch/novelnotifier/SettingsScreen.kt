@@ -1145,6 +1145,45 @@ fun SettingsScreen(
                 modifier = Modifier.padding(bottom = 4.dp)
             )
         }
+        if (lanEnabled) {
+            // Pairing by code (Wayne, 2026-12-01): the desktop shows a code and
+            // this phone scans it; each desktop gets a token of its own.
+            var paired by remember { mutableStateOf(LanApi.clients(context).all()) }
+            Button(onClick = { router.push(Route.PairDesktop) }, modifier = Modifier.padding(top = 4.dp)) {
+                Text(t("Pair a desktop", "デスクトップをペアリング"))
+            }
+            if (paired.isNotEmpty()) {
+                Text(
+                    text = t("Paired desktops", "ペアリング済みのデスクトップ"),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                )
+                paired.forEach { client ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(client.name.ifBlank { t("A desktop", "デスクトップ") }, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                t("paired ${pairedDate(client.pairedAt)} · last seen ${lastSeen(client.lastSeen)}",
+                                    "ペアリング ${pairedDate(client.pairedAt)} · 最終アクセス ${lastSeen(client.lastSeen)}"),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        TextButton(onClick = {
+                            LanApi.clients(context).remove(client.id)
+                            paired = LanApi.clients(context).all()
+                        }) { Text(t("Revoke", "取り消す")) }
+                    }
+                }
+            }
+            Text(
+                text = t(
+                    "Or pair by hand: give the desktop the address above and the token below.",
+                    "または手動でペアリング：上のアドレスと下のトークンをデスクトップに入力してください。"
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
         Text(
             text = t(
                 "The desktop companion manages this library over your home network. Keep this screen's address and pairing token handy; everything the desktop changes goes through the app's own locked operations. Empty Trash stays here in Settings.",
@@ -1355,5 +1394,20 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
             Spacer(modifier = Modifier.height(4.dp))
             content()
         }
+    }
+}
+
+private fun pairedDate(at: Long): String =
+    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date(at))
+
+/** "never", "just now", "5 min ago", "3 h ago", or the date. */
+private fun lastSeen(at: Long): String {
+    if (at <= 0L) return t("never", "なし")
+    val minutes = (System.currentTimeMillis() - at) / 60_000L
+    return when {
+        minutes < 1L -> t("just now", "たった今")
+        minutes < 60L -> t("$minutes min ago", "${minutes}分前")
+        minutes < 24L * 60L -> t("${minutes / 60L} h ago", "${minutes / 60L}時間前")
+        else -> pairedDate(at)
     }
 }

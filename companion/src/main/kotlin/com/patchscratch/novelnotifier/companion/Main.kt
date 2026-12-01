@@ -99,6 +99,36 @@ enum class SeriesSort(val label: String) {
  */
 class AppState {
     var config by mutableStateOf(CompanionConfig.load())
+    // Several phones, one in use (Wayne, 2026-12-01): the active one's library is
+    // what the screens show; the cover cache and the translation sync keep a
+    // state per phone.
+    val active: PairedDevice? get() = config.active
+    fun updateConfig(edit: (CompanionConfig) -> CompanionConfig) {
+        config = edit(config)
+        CompanionConfig.save(config)
+    }
+    fun updateDevice(id: String, edit: (PairedDevice) -> PairedDevice) =
+        updateConfig { c -> c.devices.firstOrNull { it.id == id }?.let { c.withDevice(edit(it)) } ?: c }
+    fun selectDevice(id: String) {
+        disconnect()
+        updateConfig { it.copy(activeId = id) }
+    }
+    fun forgetDevice(id: String) {
+        if (active?.id == id) disconnect()
+        updateConfig { c -> c.copy(devices = c.devices.filterNot { it.id == id }, activeId = if (c.activeId == id) "" else c.activeId) }
+    }
+    fun disconnect() {
+        api = null
+        status = null
+        data = null
+        selection = emptySet()
+        detailId = null
+    }
+    /** The translation sync, set on the phone in use. */
+    fun localSyncFor(phone: CompanionApi): LocalSync {
+        localSync.usePeer(if (phone.deviceId == CompanionConfig.LEGACY_DEVICE_ID) null else phone.deviceId)
+        return localSync
+    }
     var api by mutableStateOf<CompanionApi?>(null)
     var status by mutableStateOf<DeviceStatus?>(null)
     var data by mutableStateOf<LibraryData?>(null)
@@ -238,20 +268,35 @@ fun useOwnNuData(state: AppState) {
 
 /** With a phone saved and none connected, one quiet attempt: a failure changes nothing. */
 private fun connectAtStart(state: AppState) {
-    val config = state.config
-    if (state.api != null || !config.valid) return
+    val device = state.active ?: return
+    if (state.api != null) return
+    connectToPhone(state, device, quiet = true)
+}
+
+/**
+ * Connect to a paired phone: the status probe, hard-capped at ten seconds.
+ * On success the phone becomes the one in use and is noted as seen, under
+ * the name its own status gives. With [quiet], a failure says nothing (the
+ * attempt at start); otherwise [onError] hears why.
+ */
+fun connectToPhone(state: AppState, device: PairedDevice, quiet: Boolean = false, onError: (String) -> Unit = {}, onDone: () -> Unit = {}) {
     CoroutineScope(Dispatchers.IO).launch {
         try {
-            val candidate = CompanionApi("http://" + config.host.trim(), config.token)
+            val candidate = CompanionApi(device.baseUrl, device.token, device.id)
             val status = withTimeout(10_000) { candidate.status(timeoutMs = 8_000) }
             withContext(Dispatchers.Main) {
-                if (state.api == null) {
-                    state.api = candidate
-                    state.status = status
-                }
+                state.api = candidate
+                state.status = status
+                state.updateDevice(device.id) { it.copy(name = status.device.ifBlank { it.name }, lastSeen = System.currentTimeMillis()) }
+                onDone()
             }
-        } catch (_: Exception) {
-            // Quiet: the connect screen is where a failure is shown.
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            // MUST precede CancellationException — it subclasses it.
+            if (!quiet) withContext(Dispatchers.Main) { onError("Timed out after 10 s — is ${device.address} this phone, and its companion server on?") }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!quiet) withContext(Dispatchers.Main) { onError(e.message ?: "Connection failed") }
         }
     }
 }
@@ -318,7 +363,7 @@ fun mutate(state: AppState, label: String, block: CompanionApi.() -> Unit) {
     CoroutineScope(Dispatchers.IO).launch {
         try {
             block(api)
-            val fresh = api.library(data?.library?.id ?: state.config.libraryId)
+            val fresh = api.library(data?.library?.id ?: state.active?.libraryId.orEmpty())
             withContext(Dispatchers.Main) {
                 state.data = fresh
                 // Prune selection/detail that no longer exist.
@@ -348,13 +393,15 @@ object CoverCache {
 
     suspend fun fetch(api: CompanionApi?, bookId: String): ImageBitmap? {
         if (bookId.isBlank() || api == null) return null
-        synchronized(map) { map[bookId] }?.let { return it }
+        // Two phones may number a book alike: the cache is per phone.
+        val key = "${api.deviceId}|$bookId"
+        synchronized(map) { map[key] }?.let { return it }
         val bytes = withContext(Dispatchers.IO) { runCatching { api.cover(bookId) }.getOrNull() }
             ?: return null
         return runCatching {
             Image.makeFromEncoded(bytes).toComposeImageBitmap()
         }.getOrNull()?.also {
-            synchronized(map) { map[bookId] = it }
+            synchronized(map) { map[key] = it }
         }
     }
 }
@@ -529,25 +576,24 @@ fun LibraryPickerDialog(
 
 // ---------------------------------------------------------------- screens
 
+/**
+ * The phone screens' door (Batch 8): the phones this computer knows, each
+ * one tap away; and, for a new one, pairing by code — the desktop shows a
+ * QR code and the phone scans it (Wayne, 2026-12-01: "android devices have
+ * cameras, not all desktops do"). Typing an address and a token stays as it
+ * was, for a phone whose camera is not to hand.
+ */
 @Composable
 fun ConnectScreen(state: AppState) {
-    var host by remember { mutableStateOf(state.config.host) }
-    var token by remember { mutableStateOf(state.config.token) }
+    var typing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var connecting by remember { mutableStateOf(false) }
-    // The attempt is cancellable and hard-capped: an unreachable address
-    // must give up in seconds with something the user can act on.
-    val scope = rememberCoroutineScope()
     var connectJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-
-    fun cancelConnect() {
-        connectJob?.cancel()
-        connectJob = null
-        connecting = false
-    }
+    // A pairing file that could not be read is said once, here, where the phones would be.
+    var saidRecovered by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().padding(48.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -556,86 +602,63 @@ fun ConnectScreen(state: AppState) {
             "Big-screen management for the library on your phone.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 32.dp)
+            modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
         )
-        OutlinedTextField(
-            host, { host = it },
-            label = { Text("Phone address (e.g. 192.168.0.217:8790)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth(0.6f),
-            enabled = !connecting
-        )
-        OutlinedTextField(
-            token, { token = it },
-            label = { Text("Pairing token (phone: Settings → Desktop companion)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth(0.6f).padding(top = 8.dp),
-            enabled = !connecting
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 24.dp)
-        ) {
-            Button(
-                onClick = {
-                    connecting = true; error = ""
-                    connectJob = scope.launch(Dispatchers.IO) {
-                        try {
-                            val candidate = CompanionApi("http://${host.trim()}", token.trim())
-                            // 8s probe + a 10s wall clock cap covering DNS and
-                            // anything the socket timeouts don't reach.
-                            val st = kotlinx.coroutines.withTimeout(10_000) {
-                                candidate.status(timeoutMs = 8_000)
-                            }
-                            val config = state.config.copy(host = host.trim(), token = token.trim())
-                            withContext(Dispatchers.Main) {
-                                state.api = candidate
-                                state.status = st
-                                state.config = config
-                                CompanionConfig.save(config)
-                                connecting = false
-                            }
-                        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                            // MUST precede CancellationException — it subclasses it.
-                            withContext(Dispatchers.Main) {
-                                connecting = false
-                                error = "Timed out after 10 s — is the address right and the phone's companion server on?"
-                            }
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            withContext(Dispatchers.Main) {
-                                connecting = false
-                                error = e.message ?: "Connection failed"
-                            }
+        if (state.config.recovered && !saidRecovered) {
+            Text(
+                "The pairing file could not be read. Its text was copied to a backup " +
+                    "(.novelnotifier-companion.json.bak-…) beside it; pair the phones again here.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+        }
+        state.config.devices.forEach { device ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                Column(Modifier.width(320.dp)) {
+                    Text(device.name.ifBlank { "Android" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                    Text(device.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Button(
+                    onClick = {
+                        connecting = true; error = ""
+                        connectJob = connectToPhoneJob(state, device) { why ->
+                            connecting = false
+                            error = why
                         }
-                    }
-                    // Safety net: an Error (e.g. NoClassDefFoundError from a
-                    // trimmed runtime) escapes every catch above and would
-                    // strand the UI on "Connecting…" forever — the live
-                    // 0.1.1 bug. Anything that kills the job unrecovered
-                    // resets the button and shows why. The full cause chain
-                    // is included: a bare "NoClassDefFoundError" hid WHICH
-                    // class was missing (Wayne's report, 2026-11-02) — the
-                    // message usually names it.
-                    connectJob?.invokeOnCompletion { cause ->
-                        if (cause != null && cause !is kotlinx.coroutines.CancellationException) {
-                            scope.launch {
-                                connecting = false
-                                val chain = generateSequence(cause) { it.cause }
-                                    .mapNotNull { it.message ?: it.javaClass.simpleName }
-                                    .joinToString(" → ")
-                                error = "Connection failed ($APP_VERSION): $chain"
-                            }
-                        }
-                    }
-                },
-                enabled = host.isNotBlank() && token.isNotBlank() && !connecting
-            ) { Text(if (connecting) "Connecting…" else "Connect") }
-            if (connecting) {
-                Spacer(Modifier.width(12.dp))
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(12.dp))
-                OutlinedButton(onClick = { cancelConnect() }) { Text("Cancel") }
+                    },
+                    enabled = !connecting
+                ) { Text(if (connecting) "Connecting…" else "Connect") }
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { state.forgetDevice(device.id) }, enabled = !connecting) { Text("Forget") }
             }
+        }
+        if (state.config.devices.isNotEmpty()) {
+            HorizontalDivider(Modifier.fillMaxWidth(0.8f).padding(vertical = 12.dp))
+        }
+        if (typing) {
+            TypedPairingForm(
+                state,
+                enabled = !connecting,
+                onCancel = { typing = false },
+                onPaired = { device, api, status ->
+                    connecting = false
+                    state.api = api
+                    state.status = status
+                    state.updateConfig { it.withDevice(device) }
+                },
+                onError = { connecting = false; error = it }
+            )
+        } else {
+            Text("Add a phone", style = MaterialTheme.typography.titleMedium)
+            PairingPanel(
+                version = APP_VERSION,
+                onPaired = { device ->
+                    state.updateConfig { it.withDevice(device) }
+                    connectJob = connectToPhoneJob(state, device) { why -> error = why }
+                },
+                onTypeInstead = { typing = true }
+            )
         }
         if (error.isNotEmpty()) {
             Text(
@@ -645,12 +668,145 @@ fun ConnectScreen(state: AppState) {
             )
         }
         // The desktop works without a phone too (Batch 7): its own library.
-        OutlinedButton(onClick = { state.localView = true }, modifier = Modifier.padding(top = 24.dp)) {
+        OutlinedButton(onClick = { state.localView = true }, modifier = Modifier.padding(top = 20.dp)) {
             Text("This computer's library")
         }
         // Here too, not only in the main window: this screen is the first thing seen, and
         // at a scale that is too small to read there would be no way to change it.
-        ScaleMenu(state, Modifier.padding(top = 24.dp))
+        ScaleMenu(state, Modifier.padding(top = 20.dp))
+    }
+}
+
+/** The status probe for a paired phone, as a job the caller may cancel; [onError] hears why it failed. */
+private fun connectToPhoneJob(state: AppState, device: PairedDevice, onError: (String) -> Unit): kotlinx.coroutines.Job =
+    CoroutineScope(Dispatchers.IO).launch {
+        try {
+            val candidate = CompanionApi(device.baseUrl, device.token, device.id)
+            // 8s probe + a 10s wall clock cap covering DNS and anything the socket timeouts don't reach.
+            val st = withTimeout(10_000) { candidate.status(timeoutMs = 8_000) }
+            withContext(Dispatchers.Main) {
+                state.api = candidate
+                state.status = st
+                state.updateDevice(device.id) { it.copy(name = st.device.ifBlank { it.name }, lastSeen = System.currentTimeMillis()) }
+            }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            // MUST precede CancellationException — it subclasses it.
+            withContext(Dispatchers.Main) { onError("Timed out after 10 s — is ${device.address} this phone, and its companion server on?") }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            withContext(Dispatchers.Main) { onError(e.message ?: "Connection failed") }
+        }
+    }
+
+private fun apiId(state: AppState): String = state.active?.id ?: ""
+
+/** Pairing by hand, as before several phones: the address and the token from the phone's Settings. */
+@Composable
+private fun TypedPairingForm(
+    state: AppState,
+    enabled: Boolean,
+    onCancel: () -> Unit,
+    onPaired: (PairedDevice, CompanionApi, DeviceStatus) -> Unit,
+    onError: (String) -> Unit
+) {
+    var address by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth(0.8f), horizontalAlignment = Alignment.CenterHorizontally) {
+        OutlinedTextField(
+            address, { address = it },
+            label = { Text("Phone address (e.g. 192.168.0.217:8790)") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            enabled = enabled
+        )
+        OutlinedTextField(
+            token, { token = it },
+            label = { Text("Pairing token (phone: Settings → Desktop companion)") },
+            singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            enabled = enabled
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+            Button(
+                onClick = {
+                    val (host, port) = CompanionConfig.splitAddress(address)
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            val candidate = CompanionApi("http://$host:$port", token.trim())
+                            val st = withTimeout(10_000) { candidate.status(timeoutMs = 8_000) }
+                            val device = PairedDevice(
+                                CompanionConfig.newDeviceId(), st.device.ifBlank { "Android" },
+                                host, port, token.trim(), addedAt = System.currentTimeMillis()
+                            )
+                            // The client carries the phone's id: the cover cache and the
+                            // translation sync are kept per phone.
+                            val paired = CompanionApi("http://$host:$port", token.trim(), device.id)
+                            withContext(Dispatchers.Main) { onPaired(device, paired, st) }
+                        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                            withContext(Dispatchers.Main) { onError("Timed out after 10 s — is the address right and the phone's companion server on?") }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) { onError(e.message ?: "Connection failed") }
+                        }
+                    }
+                },
+                enabled = enabled && address.isNotBlank() && token.isNotBlank()
+            ) { Text("Connect") }
+            TextButton(onClick = onCancel, enabled = enabled) { Text("Scan a code instead") }
+        }
+    }
+}
+
+/** The phone in use, its menu: switch, add, forget. */
+@Composable
+private fun DeviceMenu(state: AppState, connected: DeviceStatus?) {
+    var open by remember { mutableStateOf(false) }
+    var confirmForget by remember { mutableStateOf(false) }
+    val active = state.active
+    Box {
+        TextButton(onClick = { open = true }) {
+            Text(
+                "NovelNotifier Companion — ${active?.name?.ifBlank { "Android" } ?: "no phone"}" +
+                    (connected?.let { " (v${it.appVersion})" } ?: "") + " ▾",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            state.config.devices.forEach { device ->
+                DropdownMenuItem(
+                    text = { Text((if (device.id == active?.id) "✓ " else "") + device.name.ifBlank { "Android" } + " · " + device.address) },
+                    onClick = {
+                        open = false
+                        if (device.id == active?.id) return@DropdownMenuItem
+                        state.selectDevice(device.id)
+                        state.message = "Connecting to ${device.name.ifBlank { "Android" }}…"
+                        connectToPhone(state, device, onError = { state.message = it }, onDone = { state.message = "" })
+                    }
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Add a phone…") },
+                onClick = { open = false; state.disconnect() }
+            )
+            if (active != null) {
+                DropdownMenuItem(
+                    text = { Text("Forget ${active.name.ifBlank { "this phone" }}") },
+                    onClick = { open = false; confirmForget = true }
+                )
+            }
+        }
+    }
+    if (confirmForget && active != null) {
+        val device = active
+        AlertDialog(
+            onDismissRequest = { confirmForget = false },
+            title = { Text("Forget ${device.name.ifBlank { "this phone" }}?") },
+            text = { Text("This computer drops its pairing. The phone keeps this computer in its own list until you revoke it there (Settings → Desktop companion).") },
+            confirmButton = { TextButton(onClick = { confirmForget = false; state.forgetDevice(device.id) }) { Text("Forget") } },
+            dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } }
+        )
     }
 }
 
@@ -803,7 +959,7 @@ fun LibraryMenu(state: AppState) {
     val st = state.status ?: return
     var open by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
-    val current = st.libraries.firstOrNull { it.id == state.config.libraryId }
+    val current = st.libraries.firstOrNull { it.id == state.active?.libraryId }
         ?: st.libraries.firstOrNull()
     Box {
         TextButton(onClick = { open = true }) {
@@ -815,9 +971,7 @@ fun LibraryMenu(state: AppState) {
                     text = { Text(lib.name) },
                     onClick = {
                         open = false
-                        val config = state.config.copy(libraryId = lib.id)
-                        state.config = config
-                        CompanionConfig.save(config)
+                        state.updateDevice(apiId(state)) { it.copy(libraryId = lib.id) }
                         loadLibrary(state, lib.id)
                     }
                 )
@@ -1455,7 +1609,7 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
     val connected = state.status
     // First library load.
     LaunchedEffect(state.api) {
-        val id = state.config.libraryId.ifBlank {
+        val id = state.active?.libraryId.orEmpty().ifBlank {
             connected?.libraries?.firstOrNull()?.id ?: "default"
         }
         if (state.data == null) loadLibrary(state, id)
@@ -1471,11 +1625,7 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Text(
-                        "NovelNotifier Companion — ${connected?.device ?: ""} (v${connected?.appVersion ?: "?"})",
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
+                    DeviceMenu(state, connected)
                     if (state.busy) {
                         Spacer(Modifier.width(8.dp))
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -1498,10 +1648,7 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
                     IconButton(onClick = { state.data?.library?.let { loadLibrary(state, it.id) } }) {
                         Icon(Icons.Filled.Refresh, "Refresh")
                     }
-                    TextButton(onClick = {
-                        state.api = null; state.status = null; state.data = null
-                        state.selection = emptySet(); state.detailId = null
-                    }) { Text("Disconnect") }
+                    TextButton(onClick = { state.disconnect() }) { Text("Disconnect") }
                 }
             }
         }

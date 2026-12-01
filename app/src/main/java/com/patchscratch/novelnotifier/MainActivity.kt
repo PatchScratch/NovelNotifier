@@ -277,6 +277,9 @@ fun NovelApp(
     androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
     // Only one screen is composed at a time: the top of the router stack.
     when (val route = router.top) {
+        // Pairing a desktop by code: the phone's camera reads what the companion shows.
+        Route.PairDesktop -> PairScannerScreen(onBack = { router.pop() })
+
         is Route.XlateFiles -> XlateFilesScreen(
             context = context,
             seriesKey = route.seriesKey,

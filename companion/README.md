@@ -223,12 +223,24 @@ needed. Artifacts cache under `~/.cache/novelnotifier-companion/`. A proper
 
 ## Pairing with the phone
 
-On the phone: Settings → **Desktop companion** → enable, note the
-`http://<ip>:8790` address and the pairing token, and type both into the
-companion's connect screen. The pairing config is saved locally under
-`~/.novelnotifier-companion.json` (host, token, the last library and the
-Size setting; never synced). With a phone saved, the companion tries once
-to connect when it starts; a failure is silent and the connect screen stays.
+On the phone: Settings → **Desktop companion** → enable, then **Pair a
+desktop** and point the camera at the QR code the companion shows (or tap
+**Type it instead** to enter the text under it). The code works once, for
+two minutes, and gives that computer its own token — you can pair several
+desktops with one phone and **Revoke** any of them under **Paired desktops**
+in Settings. You can also pair several phones with one desktop and switch,
+add or forget them from the top bar's device menu.
+
+If a firewall blocks the temporary pairing port, **Type the address and
+token instead** pairs the old way with the phone's `http://<ip>:8790`
+address and manual pairing token.
+
+The pairing config is saved locally under `~/.novelnotifier-companion.json`
+(v2: the list of paired phones, the active one, the library folder and the
+Size setting; older single-phone configs migrate automatically; never
+synced). With a phone saved, the companion tries once to connect to the
+active phone when it starts; a failure is silent and the connect screen
+stays.
 
 Writing your own client? The API's JSON is UTF-8 and a request must say so
 in its Content-Type (`application/json; charset=utf-8`): the phone's server

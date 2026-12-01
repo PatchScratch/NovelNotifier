@@ -114,7 +114,7 @@ fun visibleLocalSeries(state: AppState): List<LocalLibrary.Series> {
 fun syncNow(state: AppState) {
     val api = state.api ?: return
     inBackground(state, work = {
-        val report = state.localSync.sync(api::sync)
+        val report = state.localSyncFor(api).sync(api::sync)
         state.message = "Sync: ${report.summary()}"
     }, then = {
         if (state.localBook != null) readLocalChapter(state, state.localIndex)
@@ -148,8 +148,7 @@ fun chooseLocalFolder(state: AppState) {
     }
     if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return
     val folder = chooser.selectedFile ?: return
-    state.config = state.config.copy(libraryFolder = folder.absolutePath)
-    CompanionConfig.save(state.config)
+    state.updateConfig { it.copy(libraryFolder = folder.absolutePath) }
     scanLocalLibrary(state, openFirst = true)
 }
 

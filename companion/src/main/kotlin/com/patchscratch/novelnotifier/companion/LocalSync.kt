@@ -74,7 +74,14 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
         }
     }
 
-    private val stateFile = File(home, "sync.json")
+    // What is kept for one phone lives in a file of its own: sync.json for
+    // the phone paired before there were several, sync-<id>.json for the
+    // rest (Batch 8). The hooks are installed once and note into whichever
+    // phone is in use.
+    private var peerId: String? = null
+    private var stateFile = File(home, "sync.json")
+    /** Who the phone's changes are journaled under here: the phone in use. */
+    private var peer: String = PEER
     private val journal = SyncJournal(File(home, "sync/journal.jsonl"))
     private val me: String
 
@@ -107,6 +114,24 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
         locks.onWrite = { seriesKey, name, origin ->
             note("lock", SyncJournal.key("series" to seriesKey.ifBlank { null }, "name" to name), origin)
         }
+    }
+
+    /**
+     * The phone in use from now on: its cursor and its list of what it has
+     * not taken yet. [id] null is the phone paired before there were several.
+     * The phone left is saved first; one sync at a time, this included.
+     */
+    fun usePeer(id: String?) = synchronized(oneSyncAtATime) {
+        if (peerId == id) return@synchronized
+        save()
+        peerId = id
+        peer = if (id == null) PEER else "$PEER:$id"
+        stateFile = File(home, if (id == null) "sync.json" else "sync-$id.json")
+        val s = if (stateFile.isFile) runCatching { JSONObject(stateFile.readText()) }.getOrNull() else null
+        cursor = s?.optLong("cursor", 0L) ?: 0L
+        bootstrapped = s?.optBoolean("bootstrapped", false) ?: false
+        pending.clear()
+        s?.optJSONObject("pending")?.let { p -> p.keys().forEach { key -> p.optJSONObject(key)?.let { pending[key] = Pending.fromJson(it) } } }
     }
 
     /**
@@ -236,7 +261,7 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
             else {
                 val bookId = fingerprints.resolve(fp)
                     ?: return "no book here named ${fp.optString("title")}"
-                library.applySyncedTranslation(bookId, chapter, incoming, PEER)
+                library.applySyncedTranslation(bookId, chapter, incoming, peer)
                 applied.put("library", applied.optInt("library") + 1)
                 null
             }
@@ -266,7 +291,7 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
             loser?.let { locks.keepConflict(seriesKey, name, it.content, it.updatedAt); c.put(CONFLICT, 1) }
             // A line of ours the merge kept is news to the phone: the entry is then ours,
             // and the next sync hands it back.
-            if (winner !== local) locks.write(seriesKey, name, winner.content, origin = PEER.takeIf { TranslationSync.echoes(incoming, winner) })
+            if (winner !== local) locks.write(seriesKey, name, winner.content, origin = peer.takeIf { TranslationSync.echoes(incoming, winner) })
             applied.put("lock", applied.optInt("lock") + 1)
             null
         }

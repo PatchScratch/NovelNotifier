@@ -119,6 +119,11 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.media)
     implementation(libs.mlkit.translate)
+    // Pairing a desktop by QR code: the reader and its preview.
+    implementation(libs.zxing.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")

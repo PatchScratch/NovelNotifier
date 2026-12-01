@@ -46,6 +46,9 @@ dependencies {
     // the installer stays small and Chromium can be updated without a new
     // app release (Wayne, 2026-11-29). BrowserEngine shows that as it happens.
     implementation("me.friwi:jcefmaven:152.0.6")
+    // Pairing a phone by QR code: the code the window shows (pure Java; the
+    // matrix is drawn here, no javase artifact).
+    implementation("com.google.zxing:core:3.5.3")
 }
 
 tasks.test {
@@ -111,6 +114,16 @@ tasks.register<JavaExec>("nuIdentityCheck") {
 // browser — and so no request to the site: it runs the sync twice into a
 // scratch home and prints what each moved (shred the config afterwards):
 //   ./gradlew nuSyncCheck --args="<scratch home> <a 0600 config with the phone's host and token>"
+// Pairing by code with a phone, with no window: a listener and its code
+// printed, then a wait for the phone (drive the rig's "Type it instead"):
+//   ./gradlew pairCheck --args="<scratch home> [address in the code] [the phone's API base]"
+tasks.register<JavaExec>("pairCheck") {
+    group = "verification"
+    description = "Starts the pairing listener without a window, prints the code, waits for a phone and tries the token it gets."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.patchscratch.novelnotifier.companion.PairCheckKt")
+}
+
 tasks.register<JavaExec>("nuSyncCheck") {
     group = "verification"
     description = "Runs the Novel Updates data sync twice against a paired phone into a scratch home and reports what each moved."
@@ -140,7 +153,8 @@ compose.desktop {
             // java.logging is what JCEF logs through; the rest of what the
             // browser and the shared module need has to be established before
             // the next package is built (the list predates both).
-            modules("java.net.http", "java.logging")
+            // jdk.httpserver: the pairing listener (com.sun.net.httpserver).
+            modules("java.net.http", "java.logging", "jdk.httpserver")
             linux {
                 // Rendered from art/shiba-app-icon.svg (ImageMagick) — keep
                 // the PNG in-tree so packaging never needs the SVG toolchain.

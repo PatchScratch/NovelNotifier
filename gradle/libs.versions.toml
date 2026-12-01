@@ -16,6 +16,14 @@ composeBom = "2026.02.01"
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 # On-device JP->EN for site-info translation (free, offline; ~30MB pack on first use)
 mlkit-translate = { group = "com.google.mlkit", name = "translate", version = "17.0.3" }
+# Pairing a desktop by QR code (Batch 8): ZXing reads the code from the camera
+# (pure Java, ~0.5 MB — the same library the companion draws it with; ML
+# Kit's bundled scanner was tried and brings a 5 MB native library per ABI),
+# and CameraX gives the preview.
+zxing-core = { group = "com.google.zxing", name = "core", version = "3.5.3" }
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version = "1.4.2" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version = "1.4.2" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version = "1.4.2" }
 coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coilCompose" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

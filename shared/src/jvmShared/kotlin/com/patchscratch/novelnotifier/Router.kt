@@ -60,6 +60,8 @@ sealed interface Route {
     data object SyosetuLogin : Route
     data object KakuyomuLogin : Route
     data object AlpLogin : Route
+    /** Scan a desktop's pairing code with the camera, or type it: the phone's (a desktop has no screen for it). */
+    data object PairDesktop : Route
     data object Reader : Route
     /**
      * Lock-file editor for one series (prompt / glossary / voices). Names

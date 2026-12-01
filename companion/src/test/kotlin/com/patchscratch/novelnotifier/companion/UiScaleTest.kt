@@ -68,9 +68,11 @@ class UiScaleTest {
             System.setProperty("user.home", temporaryFolder.root.absolutePath)
 
             assertEquals(UiScale.AUTO, CompanionConfig.load().uiScale, 0.0)
-            CompanionConfig.save(CompanionConfig(host = "h", token = "t", libraryId = "l", uiScale = 1.75))
+            CompanionConfig.save(CompanionConfig(
+                devices = listOf(PairedDevice("d1", "Phone", "h", 8790, "t", "l")), activeId = "d1", uiScale = 1.75
+            ))
             assertEquals(1.75, CompanionConfig.load().uiScale, 0.0)
-            assertEquals("h", CompanionConfig.load().host)
+            assertEquals("h", CompanionConfig.load().active?.host)
 
             // A file written before the setting existed.
             File(temporaryFolder.root, ".novelnotifier-companion.json")

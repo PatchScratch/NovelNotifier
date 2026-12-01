@@ -131,8 +131,9 @@ class ListStateHolderShWalkTest {
         syncList()
 
         // One pacing gap after the other: the walk asks for a row's page and
-        // caches it, and the Scribble Hub row drops the moment its page is read.
-        readNextSeriesPage(loadsBefore = 1) { cachedPages() > 0 }
+        // caches it, and the Scribble Hub row drops the moment its page is read
+        // — the drop is the signal waited for, not the write that precedes it.
+        readNextSeriesPage(loadsBefore = 1) { titles() == listOf("Kept") }
         assertEquals("dropped as its verdict landed", listOf("Kept"), titles())
         assertEquals(1, cachedPages())
 
@@ -210,8 +211,8 @@ class ListStateHolderShWalkTest {
         holder = ListStateHolder(store, home, walkSeriesPages = true)
         syncList()
 
-        // Only the row with no page is read.
-        readNextSeriesPage(loadsBefore = 1) { cachedPages() > 1 }
+        // Only the row with no page is read — and its verdict lands as a drop.
+        readNextSeriesPage(loadsBefore = 1) { titles() == listOf("Kept") }
         assertEquals(listOf(LIST_URL, SH_URL), session().loaded)
         assertEquals(listOf("Kept"), titles())
         assertTrue("a walk stamps the last walk", await { !walkIsStale(store) })

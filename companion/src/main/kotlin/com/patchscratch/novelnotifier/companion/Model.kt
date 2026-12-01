@@ -16,7 +16,9 @@ data class DeviceStatus(
     val port: Int,
     val libraries: List<LibRef>,
     /** Capability flag: 1 once the phone's app serves the Novel Updates data sync. */
-    val nu: Int = 0
+    val nu: Int = 0,
+    /** Capability flag: 1 once the phone's app can pair by code. */
+    val pairing: Int = 0
 )
 
 /** A shelf as the library reply carries it. */

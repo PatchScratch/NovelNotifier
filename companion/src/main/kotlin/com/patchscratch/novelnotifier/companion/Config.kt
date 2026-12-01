@@ -1,58 +1,174 @@
 package com.patchscratch.novelnotifier.companion
 
+import com.patchscratch.novelnotifier.TranslationEdits
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.SecureRandom
+import java.util.Base64
 
 /**
- * Local pairing config: host, port, token, last-open library, and how large the UI is
- * drawn. One JSON file under the user's home — machine-local by design (the phone is the
- * source of truth; nothing here ever syncs).
+ * One phone this computer is paired with (Wayne, 2026-12-01: "Allow for
+ * options of multiple android devices and desktops"). [id] is this
+ * computer's own name for the phone — the cover cache and the translation
+ * sync keep a state per id — and never travels.
+ */
+data class PairedDevice(
+    val id: String,
+    val name: String,
+    val host: String,
+    val port: Int,
+    val token: String,
+    val libraryId: String = "",
+    val addedAt: Long = 0L,
+    val lastSeen: Long = 0L
+) {
+    val address: String get() = "$host:$port"
+    val baseUrl: String get() = "http://$host:$port"
+}
+
+/**
+ * Local pairing config: the phones this computer knows and which one is
+ * active, the last-open library of each, and how large the UI is drawn. One
+ * JSON file under the user's home — machine-local by design (the phone is
+ * the source of truth; nothing here ever syncs).
+ *
+ * The file's shape is v2: `{v:2, devices:[…], activeId, uiScale, libraryFolder}`.
+ * A file from before several devices (a single `host`, `token` and
+ * `libraryId`) is read as one device and takes the v2 shape at the next
+ * save. A file that will not parse is copied to a backup before anything is
+ * written, and [recovered] says so.
  */
 data class CompanionConfig(
-    val host: String = "",
-    val token: String = "",
-    val libraryId: String = "",
+    val devices: List<PairedDevice> = emptyList(),
+    val activeId: String = "",
     /** The Size setting: [UiScale.AUTO] follows the desktop, anything else is a factor. */
     val uiScale: Double = UiScale.AUTO,
     /** The folder of the desktop's own library (Batch 7); blank until one is chosen. */
-    val libraryFolder: String = ""
+    val libraryFolder: String = "",
+    /** True when the file on disk could not be read: its text sits in a backup beside it. */
+    val recovered: Boolean = false
 ) {
-    val baseUrl: String get() = "http://$host"
-    val valid: Boolean get() = host.isNotBlank() && token.isNotBlank()
+    /** The active phone: the one chosen, else the first there is. */
+    val active: PairedDevice? get() = devices.firstOrNull { it.id == activeId } ?: devices.firstOrNull()
+    val valid: Boolean get() = active != null
 
-    /** The config file's text — the pairing token in plain text, in a file that is the user's own. */
-    fun toJson(): String = JSONObject()
-        .put("host", host)
-        .put("token", token)
-        .put("libraryId", libraryId)
-        .put("uiScale", uiScale)
-        .put("libraryFolder", libraryFolder)
-        .toString()
+    /** A phone's place in the list is its own: an update keeps it where it was. */
+    fun withDevice(device: PairedDevice): CompanionConfig {
+        val index = devices.indexOfFirst { it.id == device.id }
+        return if (index < 0) {
+            // A new phone joins the end and becomes the one in use.
+            copy(devices = devices + device, activeId = device.id)
+        } else {
+            copy(devices = devices.toMutableList().also { it[index] = device })
+        }
+    }
+
+    /** The config file's text — the pairing tokens in plain text, in a file that is the user's own. */
+    fun toJson(): String {
+        val arr = JSONArray()
+        devices.forEach { d ->
+            arr.put(
+                JSONObject().put("id", d.id).put("name", d.name).put("host", d.host).put("port", d.port)
+                    .put("token", d.token).put("libraryId", d.libraryId).put("addedAt", d.addedAt).put("lastSeen", d.lastSeen)
+            )
+        }
+        return JSONObject()
+            .put("v", 2)
+            .put("devices", arr)
+            .put("activeId", activeId)
+            .put("uiScale", uiScale)
+            .put("libraryFolder", libraryFolder)
+            .toString()
+    }
 
     companion object {
+        const val DEFAULT_PORT = 8790
+
+        /** The id given to the one phone a config from before several devices names: fixed, so the translation sync keeps its old state. */
+        const val LEGACY_DEVICE_ID = "d-legacy-phone"
+
         private fun file(): File =
             File(System.getProperty("user.home"), ".novelnotifier-companion.json")
 
-        /** Read the config; the empty one when there is no file or it will not parse, never a crash at start. */
+        /** A new id for a phone: "d" and nine random bytes, base64url. */
+        fun newDeviceId(random: SecureRandom = SecureRandom()): String {
+            val bytes = ByteArray(9)
+            random.nextBytes(bytes)
+            return "d" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        }
+
+        /** "192.168.0.217:8790" → host and port; a bare address takes the phone's usual port. */
+        fun splitAddress(address: String, defaultPort: Int = DEFAULT_PORT): Pair<String, Int> {
+            val trimmed = address.trim().trimEnd('/')
+            val colon = trimmed.lastIndexOf(':')
+            val port = if (colon > 0) trimmed.substring(colon + 1).toIntOrNull() else null
+            return if (port != null && port in 1..65535) trimmed.substring(0, colon).trim() to port
+            else trimmed to defaultPort
+        }
+
+        /**
+         * Read the config; the empty one when there is no file. A file that
+         * will not parse is never a crash at start: its text is copied to a
+         * backup and the empty config comes back with [recovered] set.
+         */
         fun load(): CompanionConfig {
             val f = file()
             if (!f.isFile) return CompanionConfig()
-            return runCatching {
-                val o = JSONObject(f.readText())
+            val raw = try {
+                f.readText()
+            } catch (_: Exception) {
+                return CompanionConfig(recovered = true)
+            }
+            val o = try {
+                JSONObject(raw)
+            } catch (e: Exception) {
+                runCatching { f.copyTo(File(f.parentFile, "${f.name}.bak-${System.currentTimeMillis()}"), overwrite = true) }
+                return CompanionConfig(recovered = true)
+            }
+            val uiScale = o.optDouble("uiScale", UiScale.AUTO)
+            val libraryFolder = o.optString("libraryFolder")
+            val devices = o.optJSONArray("devices")
+            return if (devices != null) {
                 CompanionConfig(
-                    host = o.optString("host"),
-                    token = o.optString("token"),
-                    libraryId = o.optString("libraryId"),
-                    // Absent in files written before the setting existed: follow the desktop.
-                    uiScale = o.optDouble("uiScale", UiScale.AUTO),
-                    libraryFolder = o.optString("libraryFolder")
+                    devices = (0 until devices.length()).mapNotNull { i ->
+                        val d = devices.optJSONObject(i) ?: return@mapNotNull null
+                        val host = d.optString("host").trim()
+                        val token = d.optString("token").trim()
+                        if (host.isBlank() || token.isBlank()) return@mapNotNull null
+                        PairedDevice(
+                            id = d.optString("id").ifBlank { newDeviceId() },
+                            name = d.optString("name"),
+                            host = host,
+                            port = d.optInt("port", DEFAULT_PORT).takeIf { it in 1..65535 } ?: DEFAULT_PORT,
+                            token = token,
+                            libraryId = d.optString("libraryId"),
+                            addedAt = d.optLong("addedAt"),
+                            lastSeen = d.optLong("lastSeen")
+                        )
+                    }.distinctBy { it.id },
+                    activeId = o.optString("activeId"),
+                    uiScale = uiScale,
+                    libraryFolder = libraryFolder
                 )
-            }.getOrDefault(CompanionConfig())
+            } else {
+                // Before several devices: one host, one token.
+                val (host, port) = splitAddress(o.optString("host"))
+                val token = o.optString("token").trim()
+                val id = LEGACY_DEVICE_ID
+                CompanionConfig(
+                    devices = if (host.isBlank() || token.isBlank()) emptyList()
+                    else listOf(PairedDevice(id, "", host, port, token, o.optString("libraryId"))),
+                    activeId = id,
+                    uiScale = uiScale,
+                    libraryFolder = libraryFolder
+                )
+            }
         }
 
-        /** Write it whole; a failure is swallowed — what is lost is a convenience, never work. */
+        /** Write it whole-or-nothing; a failure is swallowed — what is lost is a convenience, never work. */
         fun save(config: CompanionConfig) {
-            runCatching { file().writeText(config.toJson()) }
+            runCatching { TranslationEdits.writeTextAtomic(file(), config.toJson()) }
         }
     }
 }

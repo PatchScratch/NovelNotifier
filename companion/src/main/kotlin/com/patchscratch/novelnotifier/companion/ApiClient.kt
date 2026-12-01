@@ -17,7 +17,7 @@ class ApiException(message: String, val status: Int = 0) : Exception(message)
  * phone builds responses with, so the contract has one implementation
  * language end to end.
  */
-class CompanionApi(baseUrl: String, private val token: String) : NuPhone {
+class CompanionApi(baseUrl: String, private val token: String, val deviceId: String = baseUrl.trim().trimEnd('/')) : NuPhone {
 
     private val base = baseUrl.trimEnd('/')
     private val http: HttpClient = HttpClient.newBuilder()
@@ -73,7 +73,8 @@ class CompanionApi(baseUrl: String, private val token: String) : NuPhone {
             libraries = o.optJSONArray("libraries").toObjList().map {
                 LibRef(it.optString("id"), it.optString("name"))
             },
-            nu = o.optInt("nu", 0)
+            nu = o.optInt("nu", 0),
+            pairing = o.optInt("pairing", 0)
         )
     }
 

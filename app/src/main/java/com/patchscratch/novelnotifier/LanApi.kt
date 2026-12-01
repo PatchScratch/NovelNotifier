@@ -35,9 +35,11 @@ import java.util.Collections
  *   - covers are served from the cache only (no epub is ever opened for a
  *     remote request).
  *
- * Auth: one bearer token per device (Settings → Desktop companion shows and
- * regenerates it). Requests without a constant-time-equal token get 401 and
- * are logged. The server binds all interfaces but serves exactly the
+ * Auth: one bearer token per device — the one Settings → Desktop companion
+ * shows and regenerates, or the one a desktop paired by code was given of
+ * its own (Pairing; PairedClients keeps them, Settings lists them with a
+ * Revoke). Requests without a constant-time-equal token get 401 and are
+ * logged. The server binds all interfaces but serves exactly the
  * /api/v1/… paths below and nothing else.
  *
  * Contract (stable across releases; desktop companion targets it):
@@ -89,6 +91,12 @@ object LanApi {
     private const val PREFS = "novel_prefs"
     private const val ENABLED = "lan_api_enabled"
     private const val TOKEN = "lan_api_token"
+
+    /** The desktops paired by code, each with a token of its own (Batch 8). */
+    fun clients(context: Context) = PairedClients(context.filesDir.resolve("lan_clients.json"))
+
+    /** This install's id, as a desktop pairs it and as the translation sync names it. */
+    fun installId(context: Context): String = TranslationSyncLog.clientId(context)
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -154,17 +162,21 @@ class LanApiServer(private val ctx: Context) : NanoHTTPD("0.0.0.0", LanApi.PORT)
     private val writeGate = Any()
 
     override fun serve(session: IHTTPSession): Response {
-        val token = LanApi.token(ctx)
         // NanoHTTPD lowercases header names; scan defensively anyway.
         val authHeader = session.headers.entries
             .firstOrNull { it.key.equals("authorization", ignoreCase = true) }?.value
         val presented = authHeader
             ?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }
             ?.substring(7)?.trim()
-        if (presented == null || !MessageDigest.isEqual(token.toByteArray(), presented.toByteArray())) {
+        // The token Settings shows, or the token of a desktop paired by code —
+        // each compared in constant time; a paired desktop's presence is noted.
+        val paired = presented?.let { LanApi.clients(ctx).byToken(it) }
+        val legacy = presented != null && MessageDigest.isEqual(LanApi.token(ctx).toByteArray(), presented.toByteArray())
+        if (presented == null || (paired == null && !legacy)) {
             DebugLog.log("LANAPI", "rejected ${session.method} ${session.uri} (bad or missing token)")
             return json(Response.Status.UNAUTHORIZED, JSONObject().put("ok", false).put("error", "unauthorized"))
         }
+        paired?.let { LanApi.clients(ctx).touch(it.id) }
         val path = session.uri.trimEnd('/')
         return try {
             when {
@@ -231,6 +243,9 @@ class LanApiServer(private val ctx: Context) : NanoHTTPD("0.0.0.0", LanApi.PORT)
         // Additive capability flags: a companion checks before it uses them.
         put("sync", 1)
         put("nu", 1)
+        // Pairing by code (Batch 8): this install has an id a desktop can pair it by.
+        put("pairing", 1)
+        put("id", LanApi.installId(ctx))
         put("port", LanApi.PORT)
         put("libraries", JSONArray().apply {
             LocalLibraryStore.libraries(ctx).forEach {
