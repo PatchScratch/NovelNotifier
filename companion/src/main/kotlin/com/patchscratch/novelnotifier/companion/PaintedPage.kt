@@ -39,10 +39,12 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import com.patchscratch.novelnotifier.SitePolicy
 import com.patchscratch.novelnotifier.VisiblePage
 import java.awt.BorderLayout
 import java.awt.Point
@@ -93,13 +95,14 @@ internal fun PaintedPage(page: VisiblePage, modifier: Modifier = Modifier) {
     val frames by session.frames.collectAsState()
     val density = LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
+    var onScreen by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val focus = remember { FocusRequester() }
     val skia = remember(session) { Bitmap() }
     // The canvas's window belongs to the browser and goes when the browser is released.
     val host = remember(session) { CanvasHost(session.browser).also { session.canvasHost = it } }
     // The canvas gets the box's pixels; the page, the same box in CSS pixels at the UI's density.
-    LaunchedEffect(size, density) {
-        if (size != IntSize.Zero) session.fit(host, size.width, size.height, density)
+    LaunchedEffect(size, density, onScreen) {
+        if (size != IntSize.Zero) session.fit(host, size.width, size.height, density, onScreen)
     }
 
     // The counter moves with every frame; the latest is drawn, never a queue of them.
@@ -108,6 +111,7 @@ internal fun PaintedPage(page: VisiblePage, modifier: Modifier = Modifier) {
         modifier
             .background(Color.White)
             .onSizeChanged { size = it }
+            .onGloballyPositioned { onScreen = it.positionInWindow() }
             .focusRequester(focus)
             .onPreviewKeyEvent { event -> session.key(event) }
             .pointerInput(session, density) { pointerEvents(session, density, focus) }
@@ -143,11 +147,19 @@ private fun JcefSession.imageOf(frame: JcefSession.Frame, skia: Bitmap): FrameIm
 internal class CanvasHost(private val browser: org.cef.browser.CefBrowser) {
     private var window: JWindow? = null
 
-    /** Give the canvas [width] by [height] pixels: the browser is created and resized through it. */
-    fun fit(width: Int, height: Int) {
-        val host = window ?: JWindow(Window.getWindows().firstOrNull { it is JFrame && it.isShowing }).also { w ->
+    /**
+     * Give the canvas [width] by [height] pixels: the browser is created and
+     * resized through it. Parked outside the screen, as a painted page's is —
+     * unless a check has to be passed with the real pointer
+     * (`-Dnovelnotifier.paintedRealInput=1`, a verification launch only): then
+     * the window is put on the screen over the page's box, and the real mouse
+     * and keyboard reach JCEF's canvas itself, as they did in the desktop-spike.
+     */
+    fun fit(width: Int, height: Int, inWindow: Offset = Offset.Zero) {
+        val owner = Window.getWindows().firstOrNull { it is JFrame && it.isShowing }
+        val host = window ?: JWindow(owner).also { w ->
             w.type = Window.Type.POPUP
-            w.setFocusableWindowState(false)
+            w.setFocusableWindowState(REAL_INPUT)
             w.layout = BorderLayout()
             // The canvas must never hold the keyboard focus: keys belong to the app's window,
             // which hands them to the page through DevTools. A focusable canvas in a showing
@@ -157,8 +169,16 @@ internal class CanvasHost(private val browser: org.cef.browser.CefBrowser) {
             window = w
         }
         host.setSize(width, height)
-        host.location = Point(-(width + 200), -(height + 200))
+        // The page's box, in screen pixels: the app window's content origin plus the box's place in it.
+        val box = owner?.let { w ->
+            val at = w.locationOnScreen
+            val ins = w.insets
+            Point(at.x + ins.left + inWindow.x.toInt(), at.y + ins.top + inWindow.y.toInt())
+        }
+        host.location = if (REAL_INPUT && box != null && (inWindow.x != 0f || inWindow.y != 0f)) box
+        else Point(-(width + 200), -(height + 200))
         host.isVisible = true
+        if (REAL_INPUT) runCatching { host.requestFocus() }
     }
 
     /** Take the canvas out and close the window — called once the browser is gone. */
@@ -168,25 +188,27 @@ internal class CanvasHost(private val browser: org.cef.browser.CefBrowser) {
         runCatching { host.remove(browser.uiComponent) }
         runCatching { host.dispose() }
     }
+
+    /** Whether the canvas takes the real pointer: a verification launch's switch. */
+    private val REAL_INPUT = System.getProperty("novelnotifier.paintedRealInput") == "1"
 }
 
 /**
  * Size a painted page: the canvas gets the box's pixels, and the page's
  * viewport is the same box in CSS pixels at [density], rendered at that
- * density — a phone's layout when the identity is the mobile one.
+ * density.
  */
-internal fun JcefSession.fit(host: CanvasHost, width: Int, height: Int, density: Float) {
+internal fun JcefSession.fit(host: CanvasHost, width: Int, height: Int, density: Float, inWindow: Offset = Offset.Zero) {
     if (width <= 0 || height <= 0) return
     val scale = if (density.isFinite() && density > 0f) density.toDouble() else 1.0
     val params = org.json.JSONObject()
         .put("width", (width / scale).roundToInt())
         .put("height", (height / scale).roundToInt())
         .put("deviceScaleFactor", scale)
-        .put("mobile", userAgent == SitePolicy.MOBILE_CHROME_UA)
         .toString()
     metrics = params
     SwingUtilities.invokeLater {
-        host.fit(width, height)
+        host.fit(width, height, inWindow)
         devtools("Emulation.setDeviceMetricsOverride", params)
         // The page behaves as focused: nothing gives an off-screen browser the OS focus. The
         // browser's own focus matters too: keys go to the focused widget, and this is how JCEF is told.

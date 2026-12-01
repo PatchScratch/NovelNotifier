@@ -126,23 +126,22 @@ checks and notifications stay the phone's.
 
 **First use.** Sign in from the drawer's **Settings → Log in**. The login
 page is a real browser page painted inside the window — the app's answer to
-the phone's visible WebView, meant to take clicks, typing, pasting and
-scrolling, and to sit under the app's own menus. Novel Updates will probably
-show Cloudflare's "Verify you are human" first: the companion presents
-itself as a phone's browser, because that is what the shared scrapers were
-written against (measured: with a desktop identity the reading-list page has
-no table to read, and the search answers with a page), and that identity
-needs its own clearance here. Tick it yourself; it is kept with the browser
-profile.
+the phone's visible WebView. It takes clicks, typing, pasting and scrolling,
+and the app's own menus sit over it (checked on a local test page). Novel
+Updates will probably show Cloudflare's "Verify you are human" first: the
+companion presents itself as what it is, desktop Chromium, and that identity
+has no clearance here yet. Tick it yourself; it is kept with the browser
+profile. (A phone's identity was tried for a day and taken out: Cloudflare's
+check looped on it.)
 
 **Its files**, under `~/.novelnotifier-desktop/`: `list_cache.json`,
 `series_cache/`, `covers/` and `prefs.json` — the phone's names and layout,
 so a phone backup's caches can be read here.
 
-**Status:** written and passing the unit gate. It has not been run on a
-desktop yet — the painted page's input and scaling, and a first NU session
-with its Cloudflare tick, are the next checks. Developers can measure the
-identity question with no window at all:
+**Status:** the painted page is checked (2026-12-01); the NU pane has run
+as far as Cloudflare's check. What the site serves the desktop — whether the
+shared scrapers read its desktop pages once signed in — is still to see.
+Developers can probe that with no window at all:
 
 ```bash
 ./gradlew nuIdentityCheck --args="$HOME/.cache/novelnotifier/companion"
@@ -151,7 +150,9 @@ identity question with no window at all:
 It loads the reading-list page, one series page and one search in a hidden
 session, through the app's own scripts, and prints what the parsers read
 (counts, never a page). It stops at a Cloudflare check — only a person can
-pass one.
+pass one. `nuDesktopProbe` does the same for the site's public pages. A
+signed-out reading-list page has no list on any layout: only a signed-in
+session says whether a scraper reads a layout.
 
 ## What 0.2.0 changed
 

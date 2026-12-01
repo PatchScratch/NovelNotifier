@@ -87,6 +87,18 @@ tasks.register("printRuntimeClasspath") {
 // (the reading list, one series page, one search) through the app's own
 // scripts — it prints counts and never a page:
 //   ./gradlew nuIdentityCheck --args="/home/you/.cache/novelnotifier/companion"
+// What Novel Updates serves the engine's own identity on its public pages, and
+// whether the shared scrapers read it (no window; a profile Cloudflare has
+// cleared for this identity):
+//   ./gradlew nuDesktopProbe --args="/path/to/a/cleared/cache/dir"
+tasks.register<JavaExec>("nuDesktopProbe") {
+    group = "verification"
+    description = "Loads Novel Updates' public desktop pages in a hidden browser with the engine's own identity and reports what the shared scrapers read."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.patchscratch.novelnotifier.companion.NuDesktopProbeKt")
+    jvmArgs(JCEF_JVM_ARGS)
+}
+
 tasks.register<JavaExec>("nuIdentityCheck") {
     group = "verification"
     description = "Scrapes three Novel Updates pages in a hidden browser with the engine's own identity and reports what the shared parsers read."

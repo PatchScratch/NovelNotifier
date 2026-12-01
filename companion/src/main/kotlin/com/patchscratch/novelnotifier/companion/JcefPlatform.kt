@@ -27,7 +27,6 @@ import org.cef.misc.BoolRef
 import org.cef.network.CefCookie
 import org.cef.network.CefCookieManager
 import org.cef.network.CefRequest
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -92,6 +91,9 @@ internal class JcefSession(
     /** The browser itself: PaintedPage's DevTools calls and its canvas come from it. */
     internal val browser: CefBrowser
 
+    /** True for a page Compose paints: its loads are logged here, as SiteClient logs a hidden session's. */
+    private val painted: Boolean = painted
+
     /**
      * A painted page's viewport, as PaintedPage last sized it (DevTools
      * params for Emulation.setDeviceMetricsOverride): applied again at every
@@ -147,6 +149,7 @@ internal class JcefSession(
                 val url = frame.url
                 // The browser's own blank page is not what was asked for, and a WebView does not report its own.
                 if (!blankDone && url == "about:blank") return
+                if (painted) DebugLog.log("PAGE", "a page on screen started: $url")
                 // Applied again for every document: a navigation to another site runs in a new renderer.
                 uaOverride?.let { overrideUserAgent(b, it) }
                 metrics?.let { devtools("Emulation.setDeviceMetricsOverride", it, b) }
@@ -162,6 +165,7 @@ internal class JcefSession(
                     due.forEach { it() }
                     return
                 }
+                if (painted) DebugLog.log("PAGE", "a page on screen finished: $url ($httpStatusCode)")
                 report { it.onPageFinished(url) }
             }
 
@@ -169,6 +173,7 @@ internal class JcefSession(
                 // Sub-frames fail all the time and mean nothing to the page, and a navigation this
                 // session cancelled itself is no failure: a WebView reports neither.
                 if (frame.isMain && errorCode != CefLoadHandler.ErrorCode.ERR_ABORTED) {
+                    if (painted) DebugLog.log("PAGE", "a page on screen failed: $failedUrl — $errorText (${errorCode})")
                     report { it.onError(androidCode(errorCode), "$errorText (${errorCode})") }
                 }
             }
@@ -330,12 +335,12 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
     /**
      * Through DevTools, which changes what the page's navigator says as well
      * as the header: a header rule alone leaves navigator.userAgent as it was,
-     * which is how a site tells. For the mobile identity the client hints are
-     * made to agree too (see [mobileMetadata]).
+     * which is how a site tells. The identity is the engine's own, cleaned,
+     * and nothing else about the page is emulated: a browser that claims to
+     * be something its connection's fingerprint contradicts is how a check tells.
      */
     private fun overrideUserAgent(b: CefBrowser, ua: String) {
         val params = JSONObject().put("userAgent", ua).put("acceptLanguage", "en-US,en")
-        mobileMetadata(ua)?.let { params.put("platform", "Android").put("userAgentMetadata", it) }
         devtools("Emulation.setUserAgentOverride", params.toString(), b)
     }
 
@@ -366,34 +371,6 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
 
         /** How long after a page finished its cookies are read back: the visit answers on Chromium's thread. */
         const val COOKIE_READ_MS = 250
-
-        /**
-         * What a page's navigator.userAgentData says for the mobile identity
-         * (Batch 7f): the UA string alone leaves the client hints saying
-         * "desktop, Linux", and a site that reads them can tell. Derived from
-         * the UA's own model, Android and Chrome versions, shaped as Chrome's
-         * own (a GREASE brand first). Null for any other identity.
-         */
-        internal fun mobileMetadata(ua: String): JSONObject? {
-            if (ua != SitePolicy.MOBILE_CHROME_UA) return null
-            val version = Regex("""Chrome/(\d+(?:\.\d+)*)""").find(ua)?.groupValues?.get(1) ?: return null
-            val major = version.substringBefore('.')
-            val android = Regex("""Android ([\d.]+)""").find(ua)?.groupValues?.get(1).orEmpty()
-            val model = Regex("""Android [\d.]+; ([^;)]+)""").find(ua)?.groupValues?.get(1).orEmpty()
-            fun brands(v: String) = JSONArray()
-                .put(JSONObject().put("brand", "Not/A)Brand").put("version", "8"))
-                .put(JSONObject().put("brand", "Chromium").put("version", v))
-                .put(JSONObject().put("brand", "Google Chrome").put("version", v))
-            return JSONObject()
-                .put("brands", brands(major))
-                .put("fullVersionList", brands(version))
-                .put("platform", "Android")
-                .put("platformVersion", android)
-                .put("architecture", "")
-                .put("model", model)
-                .put("mobile", true)
-                .put("bitness", "")
-        }
 
         /** How long a new browser's blank page is given to load before what waits for it goes anyway. */
         const val READY_FALLBACK_MS = 3_000

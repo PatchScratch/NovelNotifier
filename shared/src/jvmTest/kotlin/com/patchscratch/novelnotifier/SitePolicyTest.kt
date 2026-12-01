@@ -5,10 +5,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Which identity a load presents. The phone's WebView keeps its own (the
- * pages the scrapers were written against); a desktop engine's is replaced
- * by the same kind of mobile Chrome, since the desktop pages broke the
- * scrapers (measured 2026-11-30).
+ * Which identity a load presents: the browser's own, cleaned of the WebView
+ * token — the Android WebView's on the phone, the engine's on the desktop —
+ * except the hosts that insist on desktop Chrome.
  */
 class SitePolicyTest {
 
@@ -25,10 +24,9 @@ class SitePolicyTest {
     }
 
     @Test
-    fun `a desktop engine's identity becomes the mobile Chrome`() {
-        assertEquals(SitePolicy.MOBILE_CHROME_UA, SitePolicy.uaFor(nu, desktopEngine))
-        // and stays there once set: the cleaned mobile identity is a phone's
-        assertEquals(SitePolicy.MOBILE_CHROME_UA, SitePolicy.uaFor(nu, SitePolicy.MOBILE_CHROME_UA))
+    fun `the desktop engine's identity is kept as it is`() {
+        assertEquals(desktopEngine, SitePolicy.uaFor(nu, desktopEngine))
+        assertEquals(desktopEngine, SitePolicy.uaFor(nu, desktopEngine.replace("x86_64)", "x86_64; wv)")))
     }
 
     @Test
@@ -38,7 +36,7 @@ class SitePolicyTest {
     }
 
     @Test
-    fun `an empty identity still falls back to a mobile one`() {
+    fun `an empty identity falls back to a mobile one`() {
         val ua = SitePolicy.uaFor(nu, "")
         assertTrue(ua.contains("Mobile"))
         assertTrue(ua.contains("Android"))
