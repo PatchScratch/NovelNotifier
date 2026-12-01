@@ -5,6 +5,7 @@ import com.patchscratch.novelnotifier.SitePolicy
 import com.patchscratch.novelnotifier.VisiblePage
 import com.patchscratch.novelnotifier.WebPlatform
 import com.patchscratch.novelnotifier.WebSession
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -329,28 +330,41 @@ cefQuery({request:JSON.stringify({__eval:$id,value:(r===undefined)?null:JSON.str
     }
 
     /**
-     * The cookies a request to [url] carries, as a Cookie header. The jar
-     * is visited on Chromium's thread and answers some time later, so one
-     * read is answered once, shortly after: null when there are none. A
-     * cookie's value is never logged.
+     * The cookies a request to [url] carries, as a Cookie header — the
+     * HttpOnly ones included, since a login cookie usually is one (Novel
+     * Updates' is; Android's CookieManager.getCookie includes them too, and
+     * a visit without them never saw the sign-in). The jar is visited on
+     * Chromium's thread and answers some time later: the read is answered
+     * once, when the last cookie has been seen or shortly after, whichever
+     * comes first — null when there are none. A cookie's value is never
+     * logged.
      */
     override fun cookies(url: String, callback: (String?) -> Unit) {
-        val header = StringBuilder()
-        val any = AtomicBoolean(false)
+        // Chromium's thread appends while the timer's reads: one list, locked by both.
+        val pairs = Collections.synchronizedList(mutableListOf<String>())
+        val answered = AtomicBoolean(false)
+        fun answer() {
+            if (answered.compareAndSet(false, true)) {
+                val header = synchronized(pairs) { pairs.takeIf { it.isNotEmpty() }?.joinToString("; ") }
+                callback(header)
+            }
+        }
         runCatching {
-            CefCookieManager.getGlobalManager()?.visitUrlCookies(url, false, object : CefCookieVisitor {
+            val manager = CefCookieManager.getGlobalManager()
+            if (manager == null) return answer()
+            manager.visitUrlCookies(url, true, object : CefCookieVisitor {
+                // count is the 0-based index of the cookie being visited, total their number.
                 override fun visit(cookie: CefCookie?, count: Int, total: Int, copyOfIndexOrNext: BoolRef?): Boolean {
                     val name = cookie?.name ?: return true
-                    if (any.get()) header.append("; ")
-                    header.append(name).append('=').append(cookie.value)
-                    any.set(true)
+                    pairs.add("$name=${cookie.value}")
+                    // The last of the lot: answer once the visit is over, not from inside it.
+                    if (count == total - 1) SwingUtilities.invokeLater { answer() }
                     return true
                 }
             })
         }.onFailure { DebugLog.log("BROWSER", "could not read the cookies for a page", it) }
-        Timer(COOKIE_READ_MS) {
-            callback(if (any.get()) header.toString() else null)
-        }.apply { isRepeats = false }.start()
+        // A visit with no cookie never calls back, and one that stalls must not hold the read for good.
+        Timer(COOKIE_READ_MS) { answer() }.apply { isRepeats = false }.start()
     }
 
     override fun currentUrl(): String? = browser.url?.takeIf { it.isNotBlank() }
