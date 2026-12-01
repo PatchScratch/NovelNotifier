@@ -138,10 +138,13 @@ check looped on it.)
 `series_cache/`, `covers/` and `prefs.json` — the phone's names and layout,
 so a phone backup's caches can be read here.
 
-**Status:** the painted page is checked (2026-12-01); the NU pane has run
-as far as Cloudflare's check. What the site serves the desktop — whether the
-shared scrapers read its desktop pages once signed in — is still to see.
-Developers can probe that with no window at all:
+**Status (2026-12-01):** the painted page is checked; Cloudflare's check was
+passed by hand on a fresh profile; and signed in, the site's desktop pages
+read through the same scrapers as the phone's — the home list, a series
+page, search, discover, the Lists window and the site's own list editor —
+with no variant for the desktop. Nothing was written in that check, and the
+profile it was made on is deleted. Developers can probe the site with no
+window at all:
 
 ```bash
 ./gradlew nuIdentityCheck --args="$HOME/.cache/novelnotifier/companion"
