@@ -1590,17 +1590,12 @@ fun App(state: AppState) {
             if (paintedSmoke.isNotEmpty()) {
                 PaintedSmoke(paintedSmoke)
             } else {
-                // The NU holders, and the composition keyed on them: after a sync with the
-                // phone rebuilds them, every screen starts again on what was taken.
-                // No early return out of key {}: with Kotlin 2.4.21 and the Compose compiler a
-                // `return@key` here compiles to a marker method the JVM refuses to load
-                // (ClassFormatError: Illegal method name "<anonymous>" — the 0.3.0 package did
-                // not start until this became a branch, 2026-12-02).
-                key(holders) {
-                    Box(Modifier.fillMaxSize()) {
-                        AppBody(state, browserState is BrowserState.Ready)
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
-                    }
+                // Only NuPane is keyed on holders (inside AppBody): keying the whole
+                // AppBody tore down dropdowns and re-triggered LaunchedEffect(state.api)
+                // after every NU sync in an infinite loop (Wayne, 2026-12-02).
+                Box(Modifier.fillMaxSize()) {
+                    AppBody(state, browserState is BrowserState.Ready)
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
                 }
             }
         }
@@ -1619,7 +1614,8 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
             // The phone's data first: while it is being taken after a connect, nothing of
             // NU composes — and so nothing scrapes or walks the site.
             state.nuTakePhoneData -> NuDataGate(state)
-            else -> NuPane(state)
+            // Keyed on the holders so NU screens start fresh after a sync rebuilds them.
+            else -> key(state.nuHolders()) { NuPane(state) }
         }
         return
     }
