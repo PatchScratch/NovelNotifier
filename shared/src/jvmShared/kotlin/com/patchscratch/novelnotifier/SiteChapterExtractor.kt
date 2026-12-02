@@ -74,7 +74,6 @@ class SiteChapterExtractor(
     private var coverHops: Int = 0
     private var lastCoverDirective: String = ""
     private var foxRssStage: Int = 0
-    private var cfDetourDone: Boolean = false
 
     init {
         session.listener = object : WebSession.Listener {
@@ -90,6 +89,10 @@ class SiteChapterExtractor(
                 val gen = generation
                 val ch = currentChapter ?: return
                 if (_state.value is State.Extracted || _state.value is State.Prohibited) return
+                // Back to loading until this page says whether it is a check or the chapter.
+                if (_state.value is State.Fallback || _state.value is State.Cloudflare) {
+                    _state.value = State.Loading(url)
+                }
                 startLadder(ch, gen)
             }
 
@@ -110,7 +113,6 @@ class SiteChapterExtractor(
         coverHops = 0
         lastCoverDirective = ""
         foxRssStage = 0
-        cfDetourDone = false
 
         val blocked = SitePolicy.prohibitedHostOf(chapter.url)
         if (blocked != null) {
@@ -192,6 +194,9 @@ class SiteChapterExtractor(
             }
 
             if (gen != generation || _state.value is State.Extracted) return@launch
+            // A check still up when the ladder ends is no failure: the page is
+            // the user's to pass, and the next page-finished re-arms this ladder.
+            if (_state.value is State.Cloudflare) return@launch
             val imgRaw = evalAsync(imageChapterJs())
             val isImg = unwrapJsResult(imgRaw).startsWith("IMAGES:")
             val reason = if (isImg) {
@@ -268,27 +273,49 @@ class SiteChapterExtractor(
     private fun startExtnuWalker(chapter: Release, gen: Int) {
         walkerJob?.cancel()
         walkerJob = scope.launch {
-            var nuRetries = 0
-            var rssStall = 0
+            var nuBounces = 0
+            var stalledSteps = 0
+            var rssUrl = ""
+            var rootTouched = false
+            val entryUrl = effectiveChapterUrl(chapter)
             val ordinal = chapterNum(chapter.chapter)
             for (step in 1..timings.walkerMaxSteps) {
                 delay(timings.walkerStepMs)
                 if (gen != generation || _state.value is State.Extracted) return@launch
                 val cur = session.currentUrl()?.ifBlank { loadedUrl } ?: loadedUrl
+                val curHost = hostOf(cur.ifBlank { chapter.url })
+                val onNu = curHost.endsWith("novelupdates.com")
+                // A check like Cloudflare's is the USER's to pass: the page is
+                // left exactly as it is until they have. Reloading it here
+                // looped the check on the desktop reader (Wayne, 2026-12-02).
+                if (_state.value is State.Cloudflare) continue
                 when {
-                    isExtnuUrl(cur) -> {
-                        if (step in setOf(3, 6, 9, 12)) {
-                            session.load(effectiveChapterUrl(chapter))
+                    // The entry itself never finishing (a walled NU or a stuck
+                    // interstitial): retried at a few stalls only, never hammered.
+                    onNu && cur == entryUrl -> {
+                        stalledSteps++
+                        if (stalledSteps in 3..12 && stalledSteps % 3 == 0) {
+                            DebugLog.log("READER", "entry stalled ${stalledSteps}0s — retrying once")
+                            session.load(entryUrl)
                         }
                     }
-                    isNuHost(cur) -> {
-                        if (nuRetries < 6) {
-                            nuRetries++
-                            session.load(effectiveChapterUrl(chapter))
+                    // NU bounced the redirect to one of its own pages: retry the
+                    // entry, a bounded number of times (a walled NU never answers).
+                    onNu && cur != entryUrl -> {
+                        nuBounces++
+                        if (nuBounces > 6) {
+                            DebugLog.log("READER", "NU not answering extnu ($nuBounces tries) — backing off")
+                            return@launch
                         }
+                        DebugLog.log("READER", "extnu bounced to $curHost — retrying entry")
+                        session.load(entryUrl)
                     }
-                    isRssOverview(cur) -> {
-                        foxRssStage = 1
+                    cur.contains("/rss/") -> {
+                        if (rssUrl.isBlank()) {
+                            rssUrl = cur
+                            foxRssStage = 1
+                        }
+                        stalledSteps++
                         val res = unwrapJsResult(evalAsync(foxtellerRssResolveJs(ordinal)))
                         when {
                             res.startsWith("DIRECT:") -> {
@@ -299,21 +326,36 @@ class SiteChapterExtractor(
                                 foxRssStage = 2
                                 session.load(res.removePrefix("BASE:").trim())
                             }
-                            else -> {
-                                rssStall++
-                                if (rssStall >= 5 && !cfDetourDone) {
-                                    cfDetourDone = true
-                                    val host = hostOf(cur)
-                                    if (host.isNotBlank()) {
-                                        session.load("https://$host/")
-                                        delay(timings.cfDetourWaitMs)
-                                        if (gen == generation) session.load(cur)
-                                    }
-                                }
-                            }
+                        }
+                        // A splash stall (a subresource check): through the host's
+                        // root ONCE, then straight back to the rss page.
+                        if (!rootTouched && stalledSteps >= 5) {
+                            rootTouched = true
+                            DebugLog.log("READER", "splash stall — CF first-touch via root")
+                            session.load("https://$curHost/")
+                            delay(timings.cfDetourWaitMs)
+                            if (foxRssStage == 1 && gen == generation) session.load(rssUrl)
+                        }
+                    }
+                    // A FoxTeller chapter page: the URL alone cannot tell the
+                    // chapter from the site's own interstitial. Wait for the ladder.
+                    curHost.endsWith("foxteller.com") && Regex("/novel/\\d+/\\d+/").containsMatchIn(cur) -> {
+                        if (foxRssStage == 1) foxRssStage = 2
+                        stalledSteps++
+                        if (!rootTouched && stalledSteps >= 6) {
+                            rootTouched = true
+                            DebugLog.log("READER", "fox interstitial stall — CF first-touch via root")
+                            session.load("https://$curHost/")
+                            delay(timings.cfDetourWaitMs)
+                            if (gen == generation) session.load(cur)
+                            stalledSteps = 0
                         }
                     }
                 }
+            }
+            if (foxRssStage == 1) {
+                DebugLog.log("READER", "extnu loader gave up; letting the ladder try")
+                foxRssStage = 2
             }
         }
     }

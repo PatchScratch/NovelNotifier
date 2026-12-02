@@ -190,4 +190,21 @@ class SiteChapterExtractorTest {
         assertTrue("must not load prohibited host", session.loaded.isEmpty())
         extractor.close()
     }
+
+    @Test
+    fun cloudflareChallengeOnExtnuIsNeverReloadedByWalkerOrTurnedIntoFallback() = runTest {
+        val files = tmp.newFolder("files")
+        val extnu = "https://www.novelupdates.com/extnu/99999/"
+        val session = FakeSession { script, _ ->
+            if (script == "document.title || ''") JSONObject.quote("Just a moment...")
+            else JSONObject.quote("FAIL")
+        }
+        val extractor = SiteChapterExtractor(session, files, "Test Novel", "https://www.novelupdates.com/series/a/", this, fastTimings)
+        extractor.load(Release("c7", "TL", "", extnu))
+        advanceUntilIdle()
+
+        assertEquals("must load only once while CF is up", listOf(extnu), session.loaded)
+        assertTrue("must stay in Cloudflare, not Fallback, got ${extractor.state.value}", extractor.state.value is SiteChapterExtractor.State.Cloudflare)
+        extractor.close()
+    }
 }
