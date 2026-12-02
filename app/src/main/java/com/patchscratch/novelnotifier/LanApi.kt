@@ -138,6 +138,13 @@ object LanApi {
         else context.stopService(intent)
     }
 
+    /** Ensure the foreground LAN server is running when enabled (restarts it if Android stopped it in the background). */
+    fun startIfEnabled(context: Context) {
+        if (!isEnabled(context)) return
+        runCatching { context.startForegroundService(Intent(context, LanApiService::class.java)) }
+            .onFailure { DebugLog.log("LANAPI", "could not restart LAN server", it) }
+    }
+
     /** Non-loopback IPv4 addresses the server will be reachable on. */
     fun lanAddresses(context: Context): List<String> {
         val out = mutableListOf<String>()

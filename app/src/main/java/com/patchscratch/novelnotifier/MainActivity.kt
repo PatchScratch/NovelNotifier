@@ -130,6 +130,12 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Bring the LAN server back up if Android stopped it while the app was in the background.
+        LanApi.startIfEnabled(this)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("open_login", false)) openLoginRequested = true
