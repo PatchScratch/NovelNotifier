@@ -131,6 +131,17 @@ tasks.register<JavaExec>("nuSyncCheck") {
     mainClass.set("com.patchscratch.novelnotifier.companion.NuSyncCheckKt")
 }
 
+// Lays the connect screen out in an off-screen scene — no window, so no "all
+// yours" — and says what would crash at layout (Wayne's 0.3.0 first launch:
+// a scrollable inside a scrollable). The pictures are left in the scratch home.
+//   ./gradlew uiCheck --args="<scratch home>"
+tasks.register<JavaExec>("uiCheck") {
+    group = "verification"
+    description = "Lays out the connect screen in an off-screen scene at two sizes and two scales; reports a layout that would crash and leaves PNGs in the scratch home."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.patchscratch.novelnotifier.companion.UiCheckKt")
+}
+
 compose.desktop {
     application {
         mainClass = "com.patchscratch.novelnotifier.companion.MainKt"

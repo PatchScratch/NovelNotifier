@@ -719,7 +719,7 @@ private fun apiId(state: AppState): String = state.active?.id ?: ""
 
 /** Pairing by hand, as before several phones: the address and the token from the phone's Settings. */
 @Composable
-private fun TypedPairingForm(
+internal fun TypedPairingForm(
     state: AppState,
     enabled: Boolean,
     onCancel: () -> Unit,
