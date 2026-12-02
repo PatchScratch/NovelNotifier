@@ -50,6 +50,8 @@ data class CompanionConfig(
     val uiScale: Double = UiScale.AUTO,
     /** The folder of the desktop's own library (Batch 7); blank until one is chosen. */
     val libraryFolder: String = "",
+    /** The theme choice: system (default), light, dark, or black (AMOLED). */
+    val themeMode: String = CompanionThemes.SYSTEM,
     /** True when the file on disk could not be read: its text sits in a backup beside it. */
     val recovered: Boolean = false
 ) {
@@ -84,6 +86,7 @@ data class CompanionConfig(
             .put("activeId", activeId)
             .put("uiScale", uiScale)
             .put("libraryFolder", libraryFolder)
+            .put("themeMode", themeMode)
             .toString()
     }
 
@@ -145,6 +148,7 @@ data class CompanionConfig(
             }
             val uiScale = o.optDouble("uiScale", UiScale.AUTO)
             val libraryFolder = o.optString("libraryFolder")
+            val themeMode = o.optString("themeMode").ifBlank { CompanionThemes.SYSTEM }
             val devices = o.optJSONArray("devices")
             return if (devices != null) {
                 CompanionConfig(
@@ -166,7 +170,8 @@ data class CompanionConfig(
                     }.distinctBy { it.id },
                     activeId = o.optString("activeId"),
                     uiScale = uiScale,
-                    libraryFolder = libraryFolder
+                    libraryFolder = libraryFolder,
+                    themeMode = themeMode
                 )
             } else {
                 // Before several devices: one host, one token.
@@ -178,7 +183,8 @@ data class CompanionConfig(
                     else listOf(PairedDevice(id, "", host, port, token, o.optString("libraryId"))),
                     activeId = id,
                     uiScale = uiScale,
-                    libraryFolder = libraryFolder
+                    libraryFolder = libraryFolder,
+                    themeMode = themeMode
                 )
             }
         }

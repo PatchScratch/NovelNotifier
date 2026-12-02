@@ -163,8 +163,9 @@ internal fun PairingPanel(version: String, onPaired: (PairedDevice) -> Unit, onT
         }
         val code = offer?.text
         if (code != null && !expired) {
+            val qrBitmap = remember(code) { QrCode.bitmap(code) }
             Image(
-                bitmap = QrCode.bitmap(code),
+                bitmap = qrBitmap,
                 contentDescription = "A QR code pairing this computer with a phone",
                 modifier = Modifier.size(260.dp).border(1.dp, Color(0xFFB0B0B0)).background(Color.White).padding(8.dp)
             )

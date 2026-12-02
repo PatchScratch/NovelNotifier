@@ -687,8 +687,11 @@ fun ConnectScreen(state: AppState) {
             Text("This computer's library")
         }
         // Here too, not only in the main window: this screen is the first thing seen, and
-        // at a scale that is too small to read there would be no way to change it.
-        ScaleMenu(state, Modifier.padding(top = 20.dp))
+        // at a scale or theme that is hard to read there would be no way to change it.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 20.dp)) {
+            ScaleMenu(state)
+            ThemeMenu(state)
+        }
     }
 }
 
@@ -866,6 +869,28 @@ fun ScaleMenu(state: AppState, modifier: Modifier = Modifier) {
                     text = { Text(UiScale.percent(preset)) },
                     onClick = { pick(preset) },
                     leadingIcon = { if (setting == preset) Icon(Icons.Filled.Check, contentDescription = null) }
+                )
+            }
+        }
+    }
+}
+
+/** The theme picker: System, Light, Dark, or AMOLED black — matching the mobile app. */
+@Composable
+fun ThemeMenu(state: AppState, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val current = state.config.themeMode
+    Box(modifier) {
+        OutlinedButton(onClick = { open = true }) { Text("Theme: ${CompanionThemes.label(current)}") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            CompanionThemes.OPTIONS.forEach { (mode, label) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        state.updateConfig { it.copy(themeMode = mode) }
+                        open = false
+                    },
+                    leadingIcon = { if (current == mode) Icon(Icons.Filled.Check, contentDescription = null) }
                 )
             }
         }
@@ -1561,7 +1586,8 @@ fun App(state: AppState) {
     // With a phone saved and none connected, one quiet attempt to connect — a
     // failure changes nothing, and the connect screen stays as it was.
     LaunchedEffect(Unit) { connectAtStart(state) }
-    MaterialTheme(colorScheme = lightColorScheme()) {
+    CompanionTheme(state.config.themeMode) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         // A page on screen (Batch 7f): the desktop's browsers come from the engine,
         // and Compose paints them — until Chromium is up, a page goes nowhere.
         // A new factory once Chromium is up: a page made before that was going nowhere,
@@ -1598,6 +1624,7 @@ fun App(state: AppState) {
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
                 }
             }
+        }
         }
     }
 }
@@ -1667,6 +1694,8 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
                     OutlinedButton(onClick = { state.showSuggestions = true }) { Text("Merge suggestions") }
                     TextButton(onClick = { state.localView = true }) { Text("This computer") }
                     ScaleMenu(state)
+                    Spacer(Modifier.width(6.dp))
+                    ThemeMenu(state)
                     IconButton(onClick = { state.data?.library?.let { loadLibrary(state, it.id) } }) {
                         Icon(Icons.Filled.Refresh, "Refresh")
                     }
