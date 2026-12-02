@@ -27,6 +27,7 @@ import com.patchscratch.novelnotifier.LocalNovelDetailState
 import com.patchscratch.novelnotifier.LocalPrefs
 import com.patchscratch.novelnotifier.LocalSearchState
 import com.patchscratch.novelnotifier.LocalVisiblePageFactory
+import com.patchscratch.novelnotifier.LocalNuSync
 import com.patchscratch.novelnotifier.NuHolders
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -265,8 +266,9 @@ fun syncNuNow(state: AppState, onConnect: Boolean) {
         stall.cancel()
         withContext(Dispatchers.Main) {
             state.rebuildNu()
-            state.nuSyncState = if (report.failed != null) {
-                NuSyncUi.Failed(report.failed, System.currentTimeMillis())
+            val failed = report.failed
+            state.nuSyncState = if (failed != null) {
+                NuSyncUi.Failed(failed, System.currentTimeMillis())
             } else {
                 NuSyncUi.Done(report, System.currentTimeMillis())
             }

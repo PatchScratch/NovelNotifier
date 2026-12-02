@@ -1,5 +1,6 @@
 package com.patchscratch.novelnotifier.companion
 
+import com.patchscratch.novelnotifier.NuPhone
 import org.json.JSONObject
 import java.io.File
 import java.net.URI

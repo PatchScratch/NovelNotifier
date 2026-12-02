@@ -1,4 +1,4 @@
-package com.patchscratch.novelnotifier.companion
+package com.patchscratch.novelnotifier
 
 import com.patchscratch.novelnotifier.KeyValueStore
 import com.patchscratch.novelnotifier.NuCacheSync

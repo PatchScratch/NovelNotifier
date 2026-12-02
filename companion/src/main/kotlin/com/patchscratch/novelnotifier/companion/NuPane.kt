@@ -30,6 +30,7 @@ import com.patchscratch.novelnotifier.AppBackHandler
 import com.patchscratch.novelnotifier.ChallengeOverlay
 import com.patchscratch.novelnotifier.DiscoverScreen
 import com.patchscratch.novelnotifier.EditListsScreen
+import com.patchscratch.novelnotifier.LocalNuSync
 import com.patchscratch.novelnotifier.LocalPrefs
 import com.patchscratch.novelnotifier.LoginWebScreen
 import com.patchscratch.novelnotifier.NuHost

@@ -1,6 +1,7 @@
 package com.patchscratch.novelnotifier.companion
 
 import com.patchscratch.novelnotifier.JsonPrefs
+import com.patchscratch.novelnotifier.LocalNuSync
 import com.patchscratch.novelnotifier.NuCacheSync
 import com.patchscratch.novelnotifier.loadListSnapshot
 import com.patchscratch.novelnotifier.seriesIndexAll

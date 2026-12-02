@@ -1217,6 +1217,98 @@ fun SettingsScreen(
             ),
             style = MaterialTheme.typography.bodySmall
         )
+        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+        // Android-to-Android NU series-data sync (Wayne, 2026-12-02): pull lists,
+        // cached series pages, covers and read positions from another device on
+        // the home network so a new/secondary device only needs update runs.
+        Text(
+            text = t("Sync NU data from another device", "別端末からNUデータを同期"),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
+        var peerHost by remember { mutableStateOf(prefs.getString("nu_peer_host", "").orEmpty()) }
+        var peerToken by remember { mutableStateOf(prefs.getString("nu_peer_token", "").orEmpty()) }
+        var peerSyncing by remember { mutableStateOf(false) }
+        var peerProgress by remember { mutableStateOf("") }
+        val peerCancel = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+        OutlinedTextField(
+            value = peerHost,
+            onValueChange = {
+                peerHost = it
+                prefs.edit().putString("nu_peer_host", it.trim()).apply()
+            },
+            label = { Text(t("Other device address (e.g. 192.168.0.217:8790)", "別端末のアドレス（例: 192.168.0.217:8790）")) },
+            singleLine = true,
+            enabled = !peerSyncing,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedTextField(
+            value = peerToken,
+            onValueChange = {
+                peerToken = it
+                prefs.edit().putString("nu_peer_token", it.trim()).apply()
+            },
+            label = { Text(t("Other device pairing token", "別端末のペアリングトークン")) },
+            singleLine = true,
+            enabled = !peerSyncing,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 8.dp)
+        ) {
+            Button(
+                onClick = {
+                    val host = peerHost.trim()
+                    val tok = peerToken.trim()
+                    if (host.isBlank() || tok.isBlank()) return@Button
+                    peerCancel.set(false)
+                    peerSyncing = true
+                    peerProgress = t("Connecting…", "接続中…")
+                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        val result = runCatching {
+                            val peer = AndroidNuPeer(host, tok)
+                            val (devName, nuCap) = peer.status()
+                            if (nuCap < 1) error(t("The other device's app is too old for NU sync.", "相手端末のアプリが古くNU同期に対応していません。"))
+                            val sync = LocalNuSync(context.filesDir, prefs.store)
+                            val report = sync.sync(
+                                peer,
+                                progress = { line ->
+                                    scope.launch(kotlinx.coroutines.Dispatchers.Main) { peerProgress = line }
+                                },
+                                cancelled = { peerCancel.get() }
+                            )
+                            "${devName.ifBlank { host }}: ${report.summary()}"
+                        }.getOrElse { e ->
+                            t("Sync failed: ${e.message ?: e.javaClass.simpleName}", "同期に失敗: ${e.message ?: e.javaClass.simpleName}")
+                        }
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            peerSyncing = false
+                            peerProgress = result
+                        }
+                    }
+                },
+                enabled = !peerSyncing && peerHost.isNotBlank() && peerToken.isNotBlank()
+            ) {
+                Text(if (peerSyncing) t("Syncing…", "同期中…") else t("Sync NU data now", "今すぐNUデータを同期"))
+            }
+            if (peerSyncing) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { peerCancel.set(true) },
+                    modifier = Modifier.padding(start = 8.dp)
+                ) {
+                    Text(t("Stop", "停止"))
+                }
+            }
+        }
+        if (peerProgress.isNotBlank()) {
+            Text(
+                text = peerProgress,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
         }
 
         SettingsSection(t("Notifications", "通知")) {
