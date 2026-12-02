@@ -1684,7 +1684,7 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
 
 /** Keep in sync with packageVersion in build.gradle.kts — shown in the
  *  window title and error messages so a screenshot names its build. */
-const val APP_VERSION = "0.2.0"
+const val APP_VERSION = "0.3.0"
 
 fun main() {
     application {

@@ -141,7 +141,7 @@ compose.desktop {
             // them on Linux, so they stay out of targetFormats.
             targetFormats(TargetFormat.Deb, TargetFormat.AppImage)
             packageName = "NovelNotifierCompanion"
-            packageVersion = "0.2.0"
+            packageVersion = "0.3.0"
             // As a remote control the companion ships no browser engine and
             // stores only the pairing config (host + token) locally; the
             // library of its own keeps its index under ~/.novelnotifier-desktop.
@@ -150,10 +150,21 @@ compose.desktop {
             // java.net.http.HttpClient (the API client) lives in java.net.http —
             // jlink trimming dropped it silently (NoClassDefFoundError at
             // connect time in the 0.1.1 AppImage); pin it explicitly (the MODULE is java.net.http; jdk.httpclient does not exist).
-            // java.logging is what JCEF logs through; the rest of what the
-            // browser and the shared module need has to be established before
-            // the next package is built (the list predates both).
-            // jdk.httpserver: the pairing listener (com.sun.net.httpserver).
+            // java.logging is what JCEF logs through. jdk.httpserver is the
+            // pairing listener (com.sun.net.httpserver).
+            //
+            // The list is ESTABLISHED for the browser and the shared module
+            // (2026-12-02, before the 0.3.0 package) with jdeps over the
+            // packaged jars. Their bytecode names four modules this runtime
+            // lacks, all on paths that never run here: java.compiler (two of
+            // errorprone's compile-time annotations), java.instrument and
+            // jdk.unsupported (coroutines' debug agent, AgentPremain — it
+            // runs only when attached as an agent), java.sql (gson's
+            // SQL-date adapters). Nothing the shared module, Coil, OkHttp or
+            // ZXing added needs a module beyond these. Re-run it when a
+            // dependency changes, and compare with lib/runtime/release:
+            //   jdeps --multi-release 21 --ignore-missing-deps --print-module-deps \
+            //     -cp "<image>/lib/app/*" <image>/lib/app/*.jar
             modules("java.net.http", "java.logging", "jdk.httpserver")
             linux {
                 // Rendered from art/shiba-app-icon.svg (ImageMagick) — keep

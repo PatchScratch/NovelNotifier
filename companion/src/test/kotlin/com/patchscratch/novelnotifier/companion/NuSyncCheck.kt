@@ -6,14 +6,13 @@ import com.patchscratch.novelnotifier.loadListSnapshot
 import com.patchscratch.novelnotifier.seriesIndexAll
 import com.patchscratch.novelnotifier.walkIsStale
 import java.io.File
-import org.json.JSONObject
 
 /**
  * A windowless check of the Novel Updates data sync against a paired phone
  * — the recipe says the rig — with no browser and so no request to the
  * site at all: the point of the sync is that there is none.
  *
- *   ./gradlew nuSyncCheck --args="<scratch home> <a 0600 config with the phone's host and token>"
+ *   ./gradlew nuSyncCheck --args="<scratch home> <a 0600 config naming the phone, in either shape>"
  *
  * It runs the sync twice against a fresh store under the scratch home and
  * prints what each moved and what the store then holds. It never prints the
@@ -25,8 +24,13 @@ fun main(args: Array<String>) {
         kotlin.system.exitProcess(2)
     }
     val home = File(args[0], ".novelnotifier-desktop").apply { mkdirs() }
-    val config = JSONObject(File(args[1]).readText())
-    val api = CompanionApi("http://" + config.getString("host").trim(), config.getString("token"))
+    // The pairing file in either shape: the phone in use.
+    val device = CompanionConfig.parse(File(args[1]).readText())?.active
+    if (device == null) {
+        System.out.println("the config file names no phone")
+        kotlin.system.exitProcess(2)
+    }
+    val api = CompanionApi(device.baseUrl, device.token, device.id)
 
     val status = api.status(timeoutMs = 8_000)
     System.out.println("phone: ${status.device} · app ${status.appVersion} · nu capability ${status.nu}")

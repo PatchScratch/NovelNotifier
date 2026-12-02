@@ -1,4 +1,4 @@
-# NovelNotifier Companion (pre-release, 0.2.0)
+# NovelNotifier Companion (pre-release, 0.3.0)
 
 Big-screen management app for the NovelNotifier library on your phone —
 Linux first, Windows from the same build. The phone stays the **source of
@@ -108,7 +108,7 @@ python3 -m http.server 8765 --directory some/folder   # a page and a file named 
 It loads the page in a hidden browser, prints what came back (title,
 User-Agent, a script's value, a fetch) and exits.
 
-## Novel Updates on this computer (in development, after 0.2.0)
+## Novel Updates on this computer (in development; in the AppImage since 0.3.0)
 
 **Novel Updates** in the library's top bar opens the phone's own NU
 screens, compiled from the same source: the reading list with its covers
@@ -183,6 +183,27 @@ same way, with no browser and so no request to the site:
 
 It runs the sync twice into the scratch home and prints what each moved —
 the second should move nothing. Shred the config afterwards.
+
+## What 0.3.0 changed
+
+- **Novel Updates on this computer**: the phone's own NU screens, from the
+  same source, signed in through a page the app paints. On a connect the
+  companion first takes the phone's Novel Updates data — reading lists,
+  series pages, covers — so the computer asks the site for nothing the phone
+  already read (only for what is still missing, at most once every three
+  hours); **Sync now** repeats it. The phone's app must be the version that
+  carries the data sync (its `status` reports `nu: 1`); an older one pairs as
+  before and the companion reads the site itself.
+- **Pairing by QR code and several devices**: the connect screen shows a
+  code the phone scans (phone: Settings → **Desktop companion** → **Pair a
+  desktop**, in the app version that carries pairing), and takes the address
+  and token typed as before. One desktop can hold several phones (the device
+  menu in the top bar switches, adds and forgets them) and one phone several
+  desktops (each has a token of its own, revocable in the phone's Settings).
+- The pairing file takes a new shape (several phones); a file from an
+  earlier version is read as its one phone and takes the new shape at the
+  next save. Close an older companion before starting this one: they share
+  one config file.
 
 ## What 0.2.0 changed
 

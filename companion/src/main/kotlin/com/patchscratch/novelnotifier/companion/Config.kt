@@ -126,11 +126,22 @@ data class CompanionConfig(
             } catch (_: Exception) {
                 return CompanionConfig(recovered = true)
             }
+            val config = parse(raw)
+            if (config != null) return config
+            runCatching { f.copyTo(File(f.parentFile, "${f.name}.bak-${System.currentTimeMillis()}"), overwrite = true) }
+            return CompanionConfig(recovered = true)
+        }
+
+        /**
+         * A pairing file's text as the config — either shape, one phone's or
+         * several — or null when it is not JSON. What [load] reads with, and
+         * what a check reads a given file with.
+         */
+        fun parse(raw: String): CompanionConfig? {
             val o = try {
                 JSONObject(raw)
-            } catch (e: Exception) {
-                runCatching { f.copyTo(File(f.parentFile, "${f.name}.bak-${System.currentTimeMillis()}"), overwrite = true) }
-                return CompanionConfig(recovered = true)
+            } catch (_: Exception) {
+                return null
             }
             val uiScale = o.optDouble("uiScale", UiScale.AUTO)
             val libraryFolder = o.optString("libraryFolder")

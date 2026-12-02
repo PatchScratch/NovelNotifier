@@ -94,6 +94,22 @@ class CompanionConfigTest {
     }
 
     @Test
+    fun aFilesTextReadsAsTheConfigInEitherShapeOrAsNothing() {
+        val several = CompanionConfig(
+            devices = listOf(
+                PairedDevice("d1", "Phone", "192.168.0.217", 8790, "t1"),
+                PairedDevice("d2", "Tablet", "192.168.0.162", 8790, "t2")
+            ),
+            activeId = "d2"
+        ).toJson()
+        assertEquals("Tablet", CompanionConfig.parse(several)?.active?.name)
+        assertEquals("http://192.168.0.162:8790", CompanionConfig.parse(several)?.active?.baseUrl)
+        val one = """{"host":"192.168.0.217:8790","token":"t"}"""
+        assertEquals(CompanionConfig.LEGACY_DEVICE_ID, CompanionConfig.parse(one)?.active?.id)
+        assertNull("not JSON, no config", CompanionConfig.parse("{not json at all"))
+    }
+
+    @Test
     fun aDamagedFileIsCopiedAsideBeforeAnythingIsWritten() = withHome {
         file().writeText("{not json at all")
         val config = CompanionConfig.load()
