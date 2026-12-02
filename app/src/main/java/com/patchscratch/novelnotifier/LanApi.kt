@@ -92,8 +92,14 @@ object LanApi {
     private const val ENABLED = "lan_api_enabled"
     private const val TOKEN = "lan_api_token"
 
+    // One store per file: the server's threads, the pairing screen and
+    // Settings all share its lock and its once-a-minute throttle.
+    private val clientsStores = java.util.concurrent.ConcurrentHashMap<String, PairedClients>()
+
     /** The desktops paired by code, each with a token of its own (Batch 8). */
-    fun clients(context: Context) = PairedClients(context.filesDir.resolve("lan_clients.json"))
+    fun clients(context: Context): PairedClients = clientsStores.getOrPut(context.filesDir.resolve("lan_clients.json").path) {
+        PairedClients(context.filesDir.resolve("lan_clients.json"))
+    }
 
     /** This install's id, as a desktop pairs it and as the translation sync names it. */
     fun installId(context: Context): String = TranslationSyncLog.clientId(context)

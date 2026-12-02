@@ -2,6 +2,7 @@ package com.patchscratch.novelnotifier
 
 import java.io.File
 import java.security.SecureRandom
+import java.util.concurrent.Executors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -78,6 +79,30 @@ class PairedClientsTest {
         assertTrue(PairedClients(file).all().isEmpty())
         PairedClients(file).issue("Mint", random = random)
         assertEquals(1, PairedClients(file).all().size)
+    }
+
+    @Test
+    fun instancesOnOneFileWriteAtOnceAndLoseNothing() {
+        PairedClients(file).issue("Mint", random = random)
+        // A fresh instance per request, as the phone's LAN server makes them:
+        // pairings and notes of presence at the same time.
+        val pool = Executors.newFixedThreadPool(8)
+        try {
+            // The type parameter matters: a bare lambda resolves to submit(Runnable), whose future reads null.
+            val pairings = (0 until 24).map { i -> pool.submit<PairedClients.Client> { PairedClients(file).issue("Desktop $i", random = random) } }
+            val notes = (0 until 24).map { pool.submit<Boolean> {
+                val fresh = PairedClients(file)
+                fresh.byToken(PairedClients(file).all().first().token)?.let { fresh.touch(it.id, now = 1_000L) }
+                true
+            } }
+            assertEquals(24, pairings.count { it.get() != null })
+            assertTrue(notes.all { it.get() })
+        } finally {
+            pool.shutdownNow()
+        }
+        // Every desktop landed, and no temp file is left behind.
+        assertEquals(25, PairedClients(file).all().size)
+        assertNull(file.parentFile.resolve(file.name + ".tmp").takeIf { it.exists() })
     }
 
     @Test

@@ -4,6 +4,7 @@ import java.io.File
 import java.security.SecureRandom
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,12 +31,13 @@ class PairedClients(private val file: File) {
         val lastSeen: Long = 0L
     )
 
-    // One lock for the file: every read-modify-write holds it, whichever
-    // thread a request arrives on.
-    private val lock = Any()
-    // When the desktops were last noted as seen. A note writes the file, and a
-    // busy desktop asks several times a second.
-    private val touchedAt = AtomicLong(0L)
+    // One lock and one throttle per FILE, shared by every instance on it. The
+    // phone's LAN server makes an instance per request; with a lock per
+    // instance, two requests writing at once shared one temp file — the
+    // second rename found it gone, an HTTP 500 on the rig (2026-12-02) — and
+    // the throttle never held, so every request rewrote the file.
+    private val lock = locks.getOrPut(file.absoluteFile.normalize().path) { Any() }
+    private val touchedAt = seenAt.getOrPut(file.absoluteFile.normalize().path) { AtomicLong(0L) }
 
     /** Every paired desktop, as the file holds them. */
     fun all(): List<Client> = synchronized(lock) { read() }
@@ -58,15 +60,20 @@ class PairedClients(private val file: File) {
     fun remove(id: String) = synchronized(lock) { write(read().filterNot { it.id == id }) }
 
     /**
-     * Note that [id] was seen — at most once a [minGapMs], so a busy desktop
-     * does not have the file rewritten on every request; the first note
-     * always writes.
+     * Note that [id] was seen — at most once a [minGapMs] (a busy desktop asks
+     * several times a second, and a note writes the file); the first note
+     * always writes. A note is a convenience: when it fails, it is logged and
+     * the request that asked for it goes on.
      */
     fun touch(id: String, now: Long = System.currentTimeMillis(), minGapMs: Long = 60_000L) {
         val last = touchedAt.get()
         if (last != 0L && now - last < minGapMs) return
         touchedAt.set(now)
-        synchronized(lock) { write(read().map { if (it.id == id) it.copy(lastSeen = now) else it }) }
+        try {
+            synchronized(lock) { write(read().map { if (it.id == id) it.copy(lastSeen = now) else it }) }
+        } catch (e: Exception) {
+            DebugLog.log("LANAPI", "could not note a paired desktop as seen", e)
+        }
     }
 
     /** The desktop whose token this is — each compared in constant time — or null. */
@@ -106,5 +113,10 @@ class PairedClients(private val file: File) {
         }
         file.parentFile?.mkdirs()
         TranslationEdits.writeTextAtomic(file, arr.toString())
+    }
+
+    private companion object {
+        val locks = ConcurrentHashMap<String, Any>()
+        val seenAt = ConcurrentHashMap<String, AtomicLong>()
     }
 }
