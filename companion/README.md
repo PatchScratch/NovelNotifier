@@ -118,10 +118,13 @@ list-editor pages. They run on this computer's store and files, in the
 embedded browser's cookie jar — the same account, read and written through
 the same scrape scripts as the phone.
 
-Where it is thinner than the phone, it says so: a chapter tap answers that
-reading is on the phone for now; the drawer's **Settings** is a small sheet
-with the login and logout; the hidden (18+) unlock is not here yet, though
-lists already flagged hidden on this computer stay hidden. The Lists window
+Where it is thinner than the phone, it says so: tapping a chapter opens the
+desktop site reader (extracted text mode with Sepia/Light/Dark themes,
+serif/sans, font size, Prev/Next, chapter picker, **Mark read**, and
+automatic or manual **Web view** fallback through the embedded browser);
+the drawer's **Settings** is a small sheet with the login and logout; the
+hidden (18+) unlock is not here yet, though lists already flagged hidden on
+this computer stay hidden. The Lists window
 offers no Scribble Hub scan; instead, after a list sync, the series whose
 page is missing or three hours old are walked one pacing gap apart, at most
 once every three hours, so a Scribble Hub series drops exactly as it does on

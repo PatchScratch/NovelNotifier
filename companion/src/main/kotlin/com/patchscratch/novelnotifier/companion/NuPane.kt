@@ -38,6 +38,7 @@ import com.patchscratch.novelnotifier.NovelListScreen
 import com.patchscratch.novelnotifier.Route
 import com.patchscratch.novelnotifier.Router
 import com.patchscratch.novelnotifier.SiteClient
+import com.patchscratch.novelnotifier.SiteReaderTarget
 import com.patchscratch.novelnotifier.SiteSearchScreen
 import com.patchscratch.novelnotifier.loadIdSet
 import com.patchscratch.novelnotifier.usableCoverUrl
@@ -82,6 +83,7 @@ fun NuPane(state: AppState) {
     val nu = holders.nu
     val prefs = LocalPrefs.current
     val router = remember { Router() }
+    var readerTarget by remember { mutableStateOf<SiteReaderTarget?>(null) }
     val notices = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
@@ -155,7 +157,16 @@ fun NuPane(state: AppState) {
                     onSetLastRead = { chapter, url, read -> nu.setLastRead(novel.title, chapter, url, read) },
                     onToggleNotify = { nu.toggleSeriesNotify(novel.title) },
                     onCoverFound = { url -> nu.rememberCover(novel.title, url) },
-                    onOpenReader = { _, _, _ -> notice("Reading is on the phone for now.") },
+                    onOpenReader = { chapters, startIndex, meta ->
+                        readerTarget = SiteReaderTarget(
+                            seriesTitle = novel.title,
+                            seriesUrl = novel.seriesUrl,
+                            chapters = chapters,
+                            startIndex = startIndex,
+                            meta = meta
+                        )
+                        router.push(Route.Reader)
+                    },
                     onBackClick = {
                         nu.closeDetail()
                         router.pop()
@@ -193,7 +204,24 @@ fun NuPane(state: AppState) {
                 onCancel = { router.pop() }
             )
 
-            // A route of the phone's this shell has no screen for (the reader, a JP site…): home.
+            is Route.Reader -> {
+                val target = readerTarget
+                if (target != null) {
+                    SiteReaderPane(
+                        target = target,
+                        onMarkRead = { rel ->
+                            nu.setLastRead(target.seriesTitle, rel.chapter, rel.url, true)
+                            holders.detail.queueReadMarker(rel.rid.ifBlank { null }, rel.chapter)
+                            notice("Marked ${rel.chapter} as read")
+                        },
+                        onBack = { router.pop() }
+                    )
+                } else {
+                    LaunchedEffect(route) { router.pop() }
+                }
+            }
+
+            // A route of the phone's this shell has no screen for (a JP site…): home.
             else -> LaunchedEffect(route) { router.resetTo(Route.Home) }
         }
 
