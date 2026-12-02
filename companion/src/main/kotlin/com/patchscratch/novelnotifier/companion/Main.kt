@@ -1508,8 +1508,9 @@ fun SuggestionsPanel(state: AppState, onDismiss: () -> Unit) {
 
 /**
  * What is happening with the embedded browser, told only while something
- * is: the download of the first start, or a failure that a retry may mend.
- * Nothing is blocked — everything that needs no browser works meanwhile.
+ * is: the download of the first start, or a failure — one a retry may mend,
+ * or one that needs the companion started again. Nothing is blocked —
+ * everything that needs no browser works meanwhile.
  */
 @Composable
 private fun BrowserBanner(state: AppState) {
@@ -1520,7 +1521,10 @@ private fun BrowserBanner(state: AppState) {
             "Embedded browser: ${s.phase}${s.fraction?.let { " — ${(it * 100).toInt()}%" } ?: "…"}. This computer's library works meanwhile.",
             s.fraction, false
         )
-        is BrowserState.Failed -> Triple("The embedded browser could not start: ${s.reason.take(160)}", null, true)
+        is BrowserState.Failed -> Triple(
+            "The embedded browser could not start: ${s.reason.take(200)}" + if (s.again) "" else " Start the companion again.",
+            null, s.again
+        )
     } ?: return
     Surface(tonalElevation = 6.dp, color = if (shown.third) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {

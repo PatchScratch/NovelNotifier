@@ -2,6 +2,7 @@ package com.patchscratch.novelnotifier.companion
 
 import com.patchscratch.novelnotifier.DebugLog
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,8 +24,14 @@ sealed interface BrowserState {
      */
     data class Preparing(val phase: String, val fraction: Float?) : BrowserState
 
-    /** It could not be brought up; the app works without it until it can. */
-    data class Failed(val reason: String) : BrowserState
+    /**
+     * It could not be brought up; the app works without it until it can.
+     * [again]: asking again may mend it in this process — a download that
+     * failed. Once Chromium itself was started and failed, JCEF will not
+     * start it again here ("Must be called before CefApp is initialized"),
+     * and only starting the companion again can.
+     */
+    data class Failed(val reason: String, val again: Boolean = true) : BrowserState
 }
 
 /**
@@ -86,6 +93,15 @@ class BrowserEngine(private val cacheDir: File) {
         _state.value = BrowserState.Preparing("checking", null)
         Thread({
             try {
+                // Another copy of this app holds Chromium's profile. A second Chromium
+                // started on the same profile hands its start-up to the first — a "New tab"
+                // window appears there — and never comes up here (Wayne's 0.3.0, 2026-12-02).
+                // Asked before anything is started, the answer is which copy to close.
+                profileHeldByAnother(cacheDir)?.let { pid ->
+                    fail("another copy of the companion (pid $pid) is already running and holds the browser's profile. " +
+                        "Only one can run at a time — close it, then try again.")
+                    return@Thread
+                }
                 val builder = CefAppBuilder().apply {
                     setInstallDir(File(cacheDir, "jcef"))
                     // With a profile on disk Chromium runs its own first-run flow, and
@@ -140,11 +156,13 @@ class BrowserEngine(private val cacheDir: File) {
     }
 
     private fun fail(reason: String) {
+        // Chromium was built in this process: whatever is asked of it, JCEF will not build it again here.
+        val again = app == null && !reason.contains("CefApp is initialized")
         runCatching { firstClient?.dispose() }
         firstClient = null
         runCatching { app?.dispose() }
         app = null
-        _state.value = BrowserState.Failed(reason)
+        _state.value = BrowserState.Failed(reason, again)
         preparing.set(false)
     }
 
@@ -179,5 +197,22 @@ class BrowserEngine(private val cacheDir: File) {
 
         /** How long Chromium is given to say it is up after its build returned. */
         const val START_TIMEOUT_MS = 60_000L
+
+        /**
+         * The pid of another live process that holds Chromium's profile, or
+         * null. On Linux the profile keeps `SingletonLock`, a link to
+         * "<host>-<pid>". A lock left behind by a process that is gone is
+         * Chromium's own to clear, and this process's own lock is no one else's.
+         */
+        fun profileHeldByAnother(cacheDir: File): Long? {
+            val target = try {
+                Files.readSymbolicLink(File(cacheDir, "cache/SingletonLock").toPath()).toString()
+            } catch (_: Exception) {
+                return null
+            }
+            val pid = target.substringAfterLast('-', "").toLongOrNull() ?: return null
+            val mine = ProcessHandle.current().pid()
+            return pid.takeIf { it != mine && ProcessHandle.of(it).isPresent }
+        }
     }
 }
