@@ -1581,17 +1581,23 @@ fun App(state: AppState) {
             LocalSearchState provides holders.search,
             LocalBackDispatcher provides state.back
         ) {
-            key(holders) {
             // A verification launch only: the painted page under a bar of the app's own.
             val paintedSmoke = System.getProperty("novelnotifier.paintedSmoke").orEmpty().trim()
             if (paintedSmoke.isNotEmpty()) {
                 PaintedSmoke(paintedSmoke)
-                return@key
-            }
-            Box(Modifier.fillMaxSize()) {
-                AppBody(state, browserState is BrowserState.Ready)
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
-            }
+            } else {
+                // The NU holders, and the composition keyed on them: after a sync with the
+                // phone rebuilds them, every screen starts again on what was taken.
+                // No early return out of key {}: with Kotlin 2.4.21 and the Compose compiler a
+                // `return@key` here compiles to a marker method the JVM refuses to load
+                // (ClassFormatError: Illegal method name "<anonymous>" — the 0.3.0 package did
+                // not start until this became a branch, 2026-12-02).
+                key(holders) {
+                    Box(Modifier.fillMaxSize()) {
+                        AppBody(state, browserState is BrowserState.Ready)
+                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { BrowserBanner(state) }
+                    }
+                }
             }
         }
     }
