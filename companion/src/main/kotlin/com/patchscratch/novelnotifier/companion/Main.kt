@@ -1692,7 +1692,11 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
                         modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
                     )
                     OutlinedButton(onClick = { state.showSuggestions = true }) { Text("Merge suggestions") }
-                    TextButton(onClick = { state.localView = true }) { Text("This computer") }
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(onClick = { state.localView = true }) { Text("This computer") }
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(onClick = { state.nuView = true }) { Text("Novel Updates") }
+                    Spacer(Modifier.width(6.dp))
                     ScaleMenu(state)
                     Spacer(Modifier.width(6.dp))
                     ThemeMenu(state)
