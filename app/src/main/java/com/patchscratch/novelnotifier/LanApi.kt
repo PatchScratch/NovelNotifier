@@ -305,9 +305,11 @@ class LanApiServer(private val ctx: Context) : NanoHTTPD("0.0.0.0", LanApi.PORT)
 
     // ------------------------------------------------NU data sync (additive)
 
+    /** The phone's NU data for the nu routes: the files root and the prefs store, as every other route reads them. */
     private fun nuSync() =
         NuSyncService(ctx.filesDir, ctx.getSharedPreferences("novel_prefs", Context.MODE_PRIVATE).store)
 
+    /** GET nu/cover/{key}: a cover file this device holds, answered from the cache alone. */
     private fun nuCover(key: String): Response {
         val f = nuSync().cover(key.trim())
             ?: return json(Response.Status.NOT_FOUND, JSONObject().put("ok", false).put("error", "no cover"))

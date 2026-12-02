@@ -85,8 +85,14 @@ object NuCacheSync {
      * twenty-odd thousand files a long-lived device gathers.
      */
     private val coverIndexes = ConcurrentHashMap<String, Pair<Long, ConcurrentHashMap<String, File>>>()
+    /** How long a listing of the covers directory is trusted before it is taken again. */
     private const val COVER_INDEX_MS = 10_000L
 
+    /**
+     * The covers directory's listing for this files root, taken again when
+     * the one held is older than [COVER_INDEX_MS]. Keyed by series key;
+     * where two files share a key, the first listed stays.
+     */
     private fun coverIndex(files: File): ConcurrentHashMap<String, File> {
         val root = files.absoluteFile.normalize().path
         val now = System.currentTimeMillis()
@@ -111,6 +117,7 @@ object NuCacheSync {
             .put("list", listJson(loadListSnapshot(files)))
             .put("prefs", prefsJson(prefs))
 
+    /** The stamps as they travel: when this device last walked, and last replaced a list from the site. */
     private fun stampsJson(prefs: KeyValueStore) = JSONObject()
         .put("lastWalk", prefs.getLong("last_walk", 0L))
         .put("lastListSync", prefs.getLong("last_list_sync", 0L))
@@ -154,6 +161,11 @@ object NuCacheSync {
         return JSONObject().put("now", now).put("entries", entries).put("more", more)
     }
 
+    /**
+     * What a caller's byte budget really is: never under 64 KiB, never past
+     * [MAX_BYTES]. The first entry of a page goes in whatever it is, so a
+     * page always makes progress.
+     */
     private fun budget(maxBytes: Int): Long = maxBytes.toLong().coerceIn(64L * 1024L, MAX_BYTES.toLong())
 
     // --- choosing what to send ---------------------------------------------------
@@ -370,8 +382,10 @@ object NuCacheSync {
         }
     }
 
+    /** What makes a row a row: its series page, or its title where it has none. */
     private fun rowKey(row: Novel) = row.seriesUrl.ifBlank { row.title.lowercase() }
 
+    /** This device's rows in their order, then the other device's that this device lacks. */
     private fun unionRows(local: List<Novel>, remote: List<Novel>): List<Novel> {
         val known = local.map { rowKey(it) }.toSet()
         return local + remote.filter { rowKey(it) !in known }
@@ -404,6 +418,7 @@ object NuCacheSync {
         return changed
     }
 
+    /** Cover rows ("title|||url"): this device's kept, the other's added for a title this device lacks. */
     private fun unionByKey(local: Set<String>, incoming: Set<String>): Set<String> {
         val known = local.map { it.substringBefore("|||") }.toSet()
         return local + incoming.filter { it.substringBefore("|||") !in known }
@@ -426,6 +441,7 @@ object NuCacheSync {
 
     // --- covers ------------------------------------------------------------------
 
+    /** An extension as a cover file keeps it: two to four letters or digits, nothing that could be a path. */
     private val COVER_EXT = Regex("[a-z0-9]{2,4}")
 
     /**

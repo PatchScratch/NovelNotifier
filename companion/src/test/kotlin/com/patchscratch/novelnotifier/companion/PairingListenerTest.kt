@@ -26,11 +26,13 @@ class PairingListenerTest {
 
     private val http: HttpClient = HttpClient.newBuilder().build()
 
+    /** GET [url]: the status and the JSON reply, as a phone reads them. */
     private fun get(url: String): Pair<Int, JSONObject> {
         val r = http.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString())
         return r.statusCode() to JSONObject(r.body())
     }
 
+    /** POST [body] to [url] as UTF-8 JSON — the charset a request must name. */
     private fun post(url: String, body: String): Pair<Int, JSONObject> {
         val r = http.send(
             HttpRequest.newBuilder(URI.create(url)).header("Content-Type", "application/json; charset=utf-8")
@@ -40,6 +42,7 @@ class PairingListenerTest {
         return r.statusCode() to JSONObject(r.body())
     }
 
+    /** POST /pair's body as a phone sends it. */
     private fun pairingBody(code: String, token: String = Pairing.randomToken()): String =
         Pairing.pairRequest(code, Pairing.Phone("d-123", "SM-G986B", 8790), token).toString()
 

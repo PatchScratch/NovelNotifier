@@ -39,6 +39,7 @@ fun main(args: Array<String>) {
     val prefs = JsonPrefs(File(store, "prefs.json"))
     val sync = LocalNuSync(store, prefs)
 
+    /** What this computer holds, before and after a sync. */
     fun holdings(label: String) {
         val lists = loadListSnapshot(store)
         System.out.println("$label: ${seriesIndexAll(store).size} series pages, ${NuCacheSync.coverKeys(store).size} covers, " +

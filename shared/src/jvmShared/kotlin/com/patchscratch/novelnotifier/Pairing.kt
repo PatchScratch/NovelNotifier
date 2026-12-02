@@ -27,16 +27,25 @@ import org.json.JSONObject
  */
 object Pairing {
 
+    /** The code's URI scheme: this app's own, not the web's. */
     const val SCHEME = "nnpair"
 
     /** What a phone may pair at most: the one-time code's life. */
     const val CODE_LIFE_MS = 2 * 60_000L
 
+    /**
+     * The whole code, anchored at both ends — four decimal octets, a port,
+     * the one-time code — so a scanned text carries no path, no query and no
+     * user part. The ranges of the octets are checked apart, in [parse].
+     */
     private val SHAPE = Regex("^$SCHEME://(\\d{1,3}(?:\\.\\d{1,3}){3}):(\\d{1,5})/([A-Za-z0-9_-]{43})$")
+
+    /** What a token looks like: 32 random bytes as base64url, no padding. */
     private val TOKEN = Regex("^[A-Za-z0-9_-]{43}$")
 
     /** A code as the desktop shows it. */
     data class Code(val address: String, val port: Int, val code: String) {
+        /** The code as one text: what the QR image holds, and what a phone may type instead. */
         val uri: String get() = "$SCHEME://$address:$port/$code"
     }
 
@@ -51,6 +60,7 @@ object Pairing {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
+    /** True of anything shaped like a token — a LAN token or a one-time code, the same shape. */
     fun isToken(token: String): Boolean = TOKEN.matches(token)
 
     /** The scanned text as a code, or null unless it is exactly this app's code and nothing else. */
@@ -72,6 +82,7 @@ object Pairing {
         return o.size == 4 && o.all { it in 0..255 } && isPrivate(o)
     }
 
+    /** The ranges a home network uses — 10/8, 172.16/12 and 192.168/16 — and loopback and link-local, for two apps on one machine. */
     private fun isPrivate(o: List<Int>): Boolean =
         o[0] == 10 || o[0] == 127 || (o[0] == 172 && o[1] in 16..31) ||
             (o[0] == 192 && o[1] == 168) || (o[0] == 169 && o[1] == 254)
@@ -93,6 +104,7 @@ object Pairing {
     fun infoReply(name: String, version: String): JSONObject =
         JSONObject().put("ok", true).put("name", name).put("version", version)
 
+    /** GET /info's reply as read: null unless it says ok and names a desktop — a reply that names no one is no one. */
     fun readInfo(json: JSONObject): Desktop? {
         if (!json.optBoolean("ok", false)) return null
         val name = json.optString("name").trim()
@@ -105,6 +117,7 @@ object Pairing {
         .put("device", JSONObject().put("id", phone.id).put("name", phone.name).put("port", phone.apiPort))
         .put("token", token)
 
+    /** POST /pair's body as read: the code offered, the phone, and the token it made for this desktop. */
     data class Request(val code: String, val phone: Phone, val token: String)
 
     /** POST /pair's body as sent, or null unless every part of it is well formed. */

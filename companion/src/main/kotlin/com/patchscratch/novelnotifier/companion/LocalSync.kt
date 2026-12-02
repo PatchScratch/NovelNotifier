@@ -79,6 +79,7 @@ class LocalSync(private val home: File, private val library: LocalLibrary, priva
     // rest (Batch 8). The hooks are installed once and note into whichever
     // phone is in use.
     private var peerId: String? = null
+    /** The state file of the phone in use; [usePeer] moves it. */
     private var stateFile = File(home, "sync.json")
     /** Who the phone's changes are journaled under here: the phone in use. */
     private var peer: String = PEER

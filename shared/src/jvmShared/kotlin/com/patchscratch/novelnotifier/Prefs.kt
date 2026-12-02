@@ -67,6 +67,7 @@ fun walkIsStale(prefs: KeyValueStore, now: Long = System.currentTimeMillis()): B
     return last <= 0L || now - last >= WALK_MAX_AGE_MS
 }
 
+/** Note that series pages were walked here — a read, wherever it was made; the other devices learn of it by sync. */
 fun markWalked(prefs: KeyValueStore, now: Long = System.currentTimeMillis()) {
     prefs.edit { putLong("last_walk", now) }
 }

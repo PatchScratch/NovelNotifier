@@ -91,6 +91,11 @@ fun PairScannerScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { if (!cameraGranted) askCamera.launch(Manifest.permission.CAMERA) }
     AppBackHandler { onBack() }
 
+    /**
+     * A code, scanned or typed: ask the desktop who it is. A text that is not
+     * this app's code is refused without a request; a desktop that does not
+     * answer says so. Nothing is asked but `GET /info` until the user agrees.
+     */
     fun lookUp(text: String) {
         val parsed = Pairing.parse(text)
         if (parsed == null) {
@@ -117,6 +122,12 @@ fun PairScannerScreen(onBack: () -> Unit) {
         }
     }
 
+    /**
+     * The user agreed. The desktop is given a token of its own — made here,
+     * kept at once — and this phone's address to reach it on; should the
+     * desktop not take the pairing, the token is removed again, so a pairing
+     * that fails leaves nothing behind.
+     */
     fun pair() {
         val parsed = code ?: return
         val who = desktop ?: return
@@ -310,6 +321,7 @@ internal fun readQr(reader: MultiFormatReader, plane: ByteArray, rowStride: Int,
     reader.reset()
 }
 
+/** The camera provider as a suspend call, resumed on the main thread as CameraX requires. */
 private suspend fun awaitProvider(context: android.content.Context): ProcessCameraProvider =
     suspendCancellableCoroutine { cont ->
         val future = ProcessCameraProvider.getInstance(context)
@@ -325,17 +337,27 @@ private suspend fun awaitProvider(context: android.content.Context): ProcessCame
         )
     }
 
+/**
+ * Plain HTTP to the desktop's temporary listener — short timeouts, since the
+ * window is open for two minutes only. Replies are read as UTF-8 JSON, and a
+ * request says its charset: a name in Japanese arrives whole (the phone's own
+ * LAN server reads a body as US-ASCII otherwise). The app's network security
+ * config permits plain HTTP for the whole app; a code names a private
+ * address alone (Pairing.kt), so a pairing request goes nowhere else.
+ */
 private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
     connectTimeout = 5_000
     readTimeout = 10_000
 }
 
+/** The reply's JSON — read from the error stream too, so a refusal's reason is read as well. */
 private fun read(conn: HttpURLConnection): JSONObject {
     val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
     val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
     return JSONObject(text)
 }
 
+/** GET [url] and read the reply; the connection is closed either way. */
 private fun httpGet(url: String): JSONObject {
     val conn = open(url)
     return try {
@@ -345,6 +367,7 @@ private fun httpGet(url: String): JSONObject {
     }
 }
 
+/** POST [body] to [url] as UTF-8 JSON and read the reply; the connection is closed either way. */
 private fun httpPost(url: String, body: JSONObject): JSONObject {
     val conn = open(url)
     return try {

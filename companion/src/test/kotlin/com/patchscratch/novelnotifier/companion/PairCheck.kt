@@ -59,4 +59,5 @@ fun main(args: Array<String>) {
     exitProcess(if (withPaired.isSuccess && stray.isFailure) 0 else 1)
 }
 
+/** A token nobody was given, for the refusal check. */
 private fun randomTokenSafe(): String = com.patchscratch.novelnotifier.Pairing.randomToken()

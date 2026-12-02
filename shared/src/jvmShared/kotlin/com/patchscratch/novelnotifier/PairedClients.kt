@@ -17,6 +17,11 @@ import org.json.JSONObject
  */
 class PairedClients(private val file: File) {
 
+    /**
+     * A desktop paired by code. [id] is this phone's own name for it; [token]
+     * is the one made at pairing — the only thing that desktop presents, and
+     * the only thing Revoke takes away.
+     */
     data class Client(
         val id: String,
         val name: String,
@@ -25,9 +30,14 @@ class PairedClients(private val file: File) {
         val lastSeen: Long = 0L
     )
 
+    // One lock for the file: every read-modify-write holds it, whichever
+    // thread a request arrives on.
     private val lock = Any()
+    // When the desktops were last noted as seen. A note writes the file, and a
+    // busy desktop asks several times a second.
     private val touchedAt = AtomicLong(0L)
 
+    /** Every paired desktop, as the file holds them. */
     fun all(): List<Client> = synchronized(lock) { read() }
 
     /** A new desktop, with a token of its own. */
@@ -44,15 +54,13 @@ class PairedClients(private val file: File) {
         return client
     }
 
+    /** Revoke: [id]'s token is refused from the next request on. */
     fun remove(id: String) = synchronized(lock) { write(read().filterNot { it.id == id }) }
-
-    fun rename(id: String, name: String) = synchronized(lock) {
-        write(read().map { if (it.id == id) it.copy(name = name.trim().take(80)) else it })
-    }
 
     /**
      * Note that [id] was seen — at most once a [minGapMs], so a busy desktop
-     * does not have the file rewritten on every request.
+     * does not have the file rewritten on every request; the first note
+     * always writes.
      */
     fun touch(id: String, now: Long = System.currentTimeMillis(), minGapMs: Long = 60_000L) {
         val last = touchedAt.get()
@@ -69,6 +77,11 @@ class PairedClients(private val file: File) {
         }
     }
 
+    /**
+     * The file as desktops. One that is missing, blank or will not parse
+     * reads as none — the next write replaces it — and an entry without a
+     * token is no desktop.
+     */
     private fun read(): List<Client> = try {
         val raw = file.takeIf { it.exists() }?.readText().orEmpty()
         if (raw.isBlank()) return emptyList()
@@ -84,6 +97,7 @@ class PairedClients(private val file: File) {
         emptyList()
     }
 
+    /** [clients] as the whole file, atomically. */
     private fun write(clients: List<Client>) {
         val arr = JSONArray()
         clients.forEach { c ->

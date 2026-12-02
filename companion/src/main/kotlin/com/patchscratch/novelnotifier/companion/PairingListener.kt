@@ -35,11 +35,15 @@ class PairingListener(
 
     /** What the window shows: the address the code names, the port it listens on, the code. */
     data class Offer(val address: String, val port: Int, val code: Pairing.Code, val otherAddresses: List<String>) {
+        /** The code as one text: what the QR image holds, and what a phone may type instead. */
         val text: String get() = code.uri
     }
 
+    /** The listener, while a code is shown; null when none is. */
     private var server: HttpServer? = null
     private val pool = Executors.newFixedThreadPool(2)
+    // Read on the Swing thread and on the listener's own: the code shown, the
+    // first pairing through the gate, and when the code's life began.
     private val code = AtomicReference<Pairing.Code?>(null)
     private val paired = AtomicBoolean(false)
     private val openedAt = AtomicReference(0L)
@@ -90,12 +94,14 @@ class PairingListener(
         return Offer(address, port, made, otherAddresses)
     }
 
+    /** Stop listening and forget the code: the code shown before is no good any more. */
     override fun close() {
         server?.stop(0)
         server = null
         code.set(null)
     }
 
+    /** Every request: the knock is noted, then answered — `GET /info` says who is asking, `POST /pair` is the pairing, anything else is not found. */
     private fun handle(exchange: HttpExchange) {
         val path = exchange.requestURI.path.trimEnd('/')
         javax.swing.SwingUtilities.invokeLater { onKnock?.invoke() }
@@ -114,6 +120,12 @@ class PairingListener(
         }
     }
 
+    /**
+     * `POST /pair`. The refusals come in the order a phone meets them: a code
+     * already used, a code expired, a body too large or not a pairing, and
+     * the code offered against the one shown. Past all of them the pairing is
+     * taken — once.
+     */
     private fun pair(exchange: HttpExchange) {
         val shown = code.get()
         if (paired.get()) {
@@ -163,6 +175,7 @@ class PairingListener(
         reply(exchange, HttpURLConnection.HTTP_OK, Pairing.reply(true).toString())
     }
 
+    /** Answer with JSON, UTF-8, and close the exchange. */
     private fun reply(exchange: HttpExchange, status: Int, body: String) {
         val bytes = body.toByteArray(Charsets.UTF_8)
         exchange.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
@@ -171,6 +184,7 @@ class PairingListener(
     }
 
     companion object {
+        /** A pairing's body is a few hundred bytes; this leaves room for nothing much else. */
         private const val MAX_BODY_BYTES = 64 * 1024
 
         /** The most codes drawn for one window: each has about a 1-in-190 chance of being unreadable. */

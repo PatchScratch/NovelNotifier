@@ -19,6 +19,7 @@ class CompanionConfigTest {
 
     @get:Rule val temporaryFolder = TemporaryFolder()
 
+    /** Run [block] with a scratch home, so the user's own pairing file is never touched. */
     private fun withHome(block: () -> Unit) {
         val original = System.getProperty("user.home")
         try {
@@ -29,6 +30,7 @@ class CompanionConfigTest {
         }
     }
 
+    /** The pairing file in the scratch home. */
     private fun file() = File(temporaryFolder.root, ".novelnotifier-companion.json")
 
     @Test

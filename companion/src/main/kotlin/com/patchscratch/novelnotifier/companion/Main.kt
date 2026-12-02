@@ -103,20 +103,28 @@ class AppState {
     // what the screens show; the cover cache and the translation sync keep a
     // state per phone.
     val active: PairedDevice? get() = config.active
+    /** Change the config and save it at once: the file on disk is never behind what the screens show. */
     fun updateConfig(edit: (CompanionConfig) -> CompanionConfig) {
         config = edit(config)
         CompanionConfig.save(config)
     }
+    /** Change one paired phone in place — its place in the list kept; a phone that is not there changes nothing. */
     fun updateDevice(id: String, edit: (PairedDevice) -> PairedDevice) =
         updateConfig { c -> c.devices.firstOrNull { it.id == id }?.let { c.withDevice(edit(it)) } ?: c }
+    /** Make [id] the phone in use; what the screens showed of the one before is dropped. */
     fun selectDevice(id: String) {
         disconnect()
         updateConfig { it.copy(activeId = id) }
     }
+    /**
+     * Forget [id]: its token is dropped from this computer. The phone keeps
+     * it until it is revoked there, under Paired desktops in its Settings.
+     */
     fun forgetDevice(id: String) {
         if (active?.id == id) disconnect()
         updateConfig { c -> c.copy(devices = c.devices.filterNot { it.id == id }, activeId = if (c.activeId == id) "" else c.activeId) }
     }
+    /** Drop the phone in use: back to the connect screen, nothing of its library held. */
     fun disconnect() {
         api = null
         status = null
@@ -181,7 +189,12 @@ class AppState {
     // Rebuilt after a sync with the phone, so the screens read what was taken.
     var nu by mutableStateOf<NuHolders?>(null)
         private set
+    /** The NU state holders, made on first use and kept; [rebuildNu] replaces them after a sync. */
     fun nuHolders(): NuHolders = nu ?: NuHolders(nuPrefs, desktopHome, DesktopNuHost()).also { nu = it }
+    /**
+     * New holders after a sync. The NU screens are composed keyed on the
+     * holders, so each starts again on what was taken instead of what it held.
+     */
     fun rebuildNu() {
         nu?.close()
         nu = NuHolders(nuPrefs, desktopHome, DesktopNuHost())
@@ -190,6 +203,7 @@ class AppState {
     // covers are taken on connect, so this computer asks the site for nothing the
     // phone already read; then this computer's fresher pages are given back.
     val nuSync: LocalNuSync by lazy { LocalNuSync(desktopHome, nuPrefs) }
+    /** What the NU data sync is doing — the line the NU pane shows. */
     var nuSyncState by mutableStateOf<NuSyncUi>(NuSyncUi.Idle)
     /** The data-first gate: open from a connect until the first sync after it ends, is given up on, or stalls. */
     var nuTakePhoneData by mutableStateOf(false)
@@ -209,6 +223,7 @@ sealed interface NuSyncUi {
     data class Failed(val message: String, val at: Long) : NuSyncUi
 }
 
+/** Raised by the stall watchdog and by "use this computer's data instead"; the sync reads it between its steps. */
 private val nuSyncCancel = AtomicBoolean(false)
 
 /** A sync that makes no progress this long stops, and the NU pane proceeds on this computer's data. */
@@ -699,6 +714,7 @@ private fun connectToPhoneJob(state: AppState, device: PairedDevice, onError: (S
         }
     }
 
+/** The phone in use, that its last-open library is remembered under its own id. */
 private fun apiId(state: AppState): String = state.active?.id ?: ""
 
 /** Pairing by hand, as before several phones: the address and the token from the phone's Settings. */

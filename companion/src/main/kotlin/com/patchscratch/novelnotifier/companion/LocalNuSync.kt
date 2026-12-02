@@ -11,7 +11,10 @@ import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The phone as the NU data sync needs it: [CompanionApi] over the LAN, a fake over files in a test. */
+/**
+ * The phone as the NU data sync needs it: the LAN API's five `nu` routes,
+ * as [CompanionApi] calls them — or a fake over files, in a test.
+ */
 interface NuPhone {
     fun nuManifest(): JSONObject
     fun nuSnapshot(): JSONObject
@@ -35,6 +38,7 @@ interface NuPhone {
  */
 class LocalNuSync(private val home: File, private val prefs: KeyValueStore) {
 
+    /** What one sync did — for the NU pane's line, and kept for the next start. */
     data class Report(
         val seriesTaken: Int = 0,
         val seriesGiven: Int = 0,
@@ -45,6 +49,7 @@ class LocalNuSync(private val home: File, private val prefs: KeyValueStore) {
         val failed: String? = null,
         val seconds: Long = 0
     ) {
+        /** The report as one line, as the NU pane shows it. */
         fun summary(): String = buildString {
             when {
                 failed != null -> append("NU sync stopped: ").append(failed)
@@ -59,10 +64,13 @@ class LocalNuSync(private val home: File, private val prefs: KeyValueStore) {
     /** What the last sync did, kept on this computer: shown in the NU pane, read back at the next start. */
     data class Last(val at: Long, val report: Report)
 
+    /** A sync ended by a cancel or a stall — reported as stopped, not as failed. */
     private class Stopped : Exception()
 
+    /** Where the last sync's report is kept. */
     private fun stateFile() = File(home, "nu-sync.json")
 
+    /** The last sync's report, when one was kept and reads back. */
     fun last(): Last? = try {
         val f = stateFile()
         if (!f.exists()) return null
@@ -82,6 +90,7 @@ class LocalNuSync(private val home: File, private val prefs: KeyValueStore) {
         null
     }
 
+    /** Keep [report] for the next start; losing it costs a convenience, never work. */
     private fun save(report: Report) {
         try {
             val r = JSONObject()
@@ -106,9 +115,12 @@ class LocalNuSync(private val home: File, private val prefs: KeyValueStore) {
         var covers = 0
         var lists = false
         var prefsTaken = false
+        // Asked between steps: a cancel — the stall watchdog, or "use this
+        // computer's data instead" — ends the sync as stopped, never as failed.
         fun check() {
             if (cancelled()) throw Stopped()
         }
+        // This sync's report, however it ended.
         fun done(stopped: Boolean = false, failed: String? = null) = Report(
             seriesTaken = taken, seriesGiven = given, coversTaken = covers,
             listsTaken = lists, prefsTaken = prefsTaken, stopped = stopped, failed = failed,
@@ -194,6 +206,7 @@ class LocalNuSync(private val home: File, private val prefs: KeyValueStore) {
         }
     }
 
+    /** One cover from the phone, stored whole-or-nothing; false when the phone has none or it would not store. */
     private fun fetchCover(phone: NuPhone, key: String): Boolean {
         val bytes = phone.nuCover(key) ?: return false
         return NuCacheSync.saveCover(home, key, bytes, imageExt(bytes))
@@ -208,6 +221,7 @@ class LocalNuSync(private val home: File, private val prefs: KeyValueStore) {
         else -> "jpg"
     }
 
+    /** A JSON array of texts as a list, blank entries left out. */
     private fun strings(arr: JSONArray?): List<String> =
         arr?.let { a -> (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotBlank() } } }.orEmpty()
 

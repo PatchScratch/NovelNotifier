@@ -1397,6 +1397,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
     }
 }
 
+/** The day a desktop was paired, as its row under Paired desktops shows it. */
 private fun pairedDate(at: Long): String =
     java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date(at))
 

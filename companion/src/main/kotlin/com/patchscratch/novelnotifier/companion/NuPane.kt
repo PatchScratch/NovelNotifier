@@ -289,4 +289,5 @@ private fun NuSyncRow(state: AppState) {
     }
 }
 
+/** A time of day, for the stamp on a sync's report. */
 private fun clock(at: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))

@@ -38,7 +38,10 @@ data class ListSnapshot(
 
 private fun listFile(files: File) = files.resolve("list_cache.json")
 private fun seriesDir(files: File) = files.resolve("series_cache").apply { mkdirs() }
+/** The series index, beside the entries it lists: each key with when it was read and how many pages it holds. */
 private const val SERIES_INDEX_FILE = "_index.json"
+// What a cache key looks like: the series URL's hash as an unsigned decimal,
+// digits only — so a key is checked before it is ever made a file name.
 private val SERIES_KEY = Regex("[0-9]{1,10}")
 
 /** A series entry's name in the cache: the series URL's hash, the same in both apps. */
@@ -54,6 +57,7 @@ fun seriesEntryFile(files: File, key: String): File? =
 /** True of a name that could be nothing but a series entry's: digits only, ten at most. */
 fun isSeriesKey(key: String): Boolean = SERIES_KEY.matches(key)
 
+// One lock per files root: a phone has one, a test has several, and they never wait on each other.
 private val storeLocks = ConcurrentHashMap<String, Any>()
 
 /** The NU store's one lock for this files root: writers of series entries, the index and the snapshot take it. */
@@ -62,6 +66,7 @@ fun nuStoreLock(files: File): Any = storeLocks.getOrPut(files.absoluteFile.norma
 // The index as kept in memory, per files root: key → (when read, pages loaded).
 private val seriesIndex = ConcurrentHashMap<String, ConcurrentHashMap<String, Pair<Long, Int>>>()
 
+/** A files root's name in the in-memory maps: absolute and normalized, so two spellings of one root are one. */
 private fun rootKey(files: File) = files.absoluteFile.normalize().path
 
 /** The index for this files root, read from disk the first time it is asked for. */
@@ -93,6 +98,7 @@ private fun writeIndexLocked(files: File, index: Map<String, Pair<Long, Int>>) {
     }
 }
 
+/** An entry file's own stamp — when read, pages loaded — from the file itself; null when there is none or it will not parse. */
 private fun readEntryStamp(file: File): Pair<Long, Int>? = try {
     if (!file.exists()) null
     else JSONObject(file.readText()).let { json ->

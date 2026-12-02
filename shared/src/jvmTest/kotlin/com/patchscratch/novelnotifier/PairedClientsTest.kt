@@ -41,8 +41,6 @@ class PairedClientsTest {
         val clients = PairedClients(file)
         val mint = clients.issue("Mint", random = random)
         val laptop = clients.issue("Laptop", random = random)
-        clients.rename(laptop.id, "  Thinkpad ")
-        assertEquals("Thinkpad", PairedClients(file).all().first { it.id == laptop.id }.name)
 
         clients.remove(mint.id)
 

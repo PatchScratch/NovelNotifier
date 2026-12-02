@@ -439,6 +439,9 @@ class ListStateHolder(
         }
     }
 
+    /** One walk at a time: a second ask, while one runs, is left to the next sync. */
+    private var walking = false
+
     /**
      * The same walk on its own, where no sync engine makes it for its own
      * reasons (the desktop): after a list sync, the list's rows that have no
@@ -448,14 +451,14 @@ class ListStateHolder(
      * the last walk is three hours old ([walkIsStale], asked by the caller):
      * another device's reads reach here by sync, with their pages and their
      * time, so the site is not asked again needlessly — and a page that is
-     * here is never re-read for its age (the engine's work, arriving by sync).
+     * here is never re-read for its age (the engine's work, arriving by sync;
+     * the rig's library is 16 lists and 1,380 rows, three hours and a half of
+     * paced reads, so a walk that re-read old pages would never end).
      * A Cloudflare answer ends the walk (the site is asking, not answering); a
      * closed screen cancels it; the next sync takes up what is left. One walk
      * at a time: a list that synced meanwhile waits for its next sync. Quiet —
      * a line in the log, nothing on the screen.
      */
-    private var walking = false
-
     private fun walkUnpagedRows(rows: List<Novel>) {
         if (walking) return
         walking = true

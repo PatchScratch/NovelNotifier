@@ -61,6 +61,7 @@ object QrCode {
         return image
     }
 
+    /** [image] as Compose draws it. */
     fun bitmap(text: String, size: Int = 480): ImageBitmap = image(text, size).toComposeImageBitmap()
 
     /**

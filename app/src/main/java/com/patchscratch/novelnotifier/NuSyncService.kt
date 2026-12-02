@@ -29,8 +29,10 @@ class NuSyncService(private val files: File, private val prefs: KeyValueStore) {
     /** The other device's bundle, merged into this device's stores. */
     fun push(body: JSONObject): JSONObject = NuCacheSync.apply(files, prefs, body)
 
+    /** GET nu/cover/{key}: the cover file, if this device holds one. */
     fun cover(key: String): File? = NuCacheSync.coverFile(files, key)
 
+    /** A JSON array of texts as a list, blank entries left out. */
     private fun strings(arr: JSONArray?): List<String> =
         arr?.let { a -> (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotBlank() } } }.orEmpty()
 }

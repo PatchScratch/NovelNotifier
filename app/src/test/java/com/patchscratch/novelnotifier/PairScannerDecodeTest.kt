@@ -39,6 +39,7 @@ class PairScannerDecodeTest {
         return Frame(plane, stride, w, h)
     }
 
+    /** What the reader makes of [text] rendered with [noise] of grain: the code again, or null. */
     private fun scan(text: String, noise: Int, seed: Int): String? =
         frame(text, noise = noise, seed = seed).let { readQr(newQrReader(), it.plane, it.stride, it.width, it.height) }
 

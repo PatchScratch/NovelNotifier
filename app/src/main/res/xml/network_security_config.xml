@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <!--
-      Plain HTTP goes to one place only: a desktop on the home network, to
-      pair with it by code (Pairing.kt accepts a private address alone, so a
-      scanned code can send nothing to the internet). Every site the app
-      speaks to is HTTPS. Android refuses cleartext by default for an app
-      aimed at recent versions, which refused the phone's own pairing request
-      inside the phone (found on the rig, 2026-12-02).
+      Plain HTTP is permitted for the whole app — the platform's setting has
+      no narrower form (a domain-config names hosts, not an address range) —
+      for one use: pairing with a desktop on the home network by code. A
+      scanned code names a private address alone (Pairing.kt), so a pairing
+      request can go nowhere on the internet, and every site the app speaks to
+      is HTTPS. Android refuses cleartext by default for an app aimed at
+      recent versions, which refused the phone's own pairing request inside
+      the phone (found on the rig, 2026-12-02).
     -->
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

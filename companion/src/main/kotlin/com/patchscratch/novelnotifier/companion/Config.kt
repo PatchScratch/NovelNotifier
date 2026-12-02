@@ -23,7 +23,9 @@ data class PairedDevice(
     val addedAt: Long = 0L,
     val lastSeen: Long = 0L
 ) {
+    /** "host:port", as the device list shows it. */
     val address: String get() = "$host:$port"
+    /** Where every API call to this phone begins. */
     val baseUrl: String get() = "http://$host:$port"
 }
 
@@ -40,7 +42,9 @@ data class PairedDevice(
  * written, and [recovered] says so.
  */
 data class CompanionConfig(
+    /** The phones paired with this computer, in the order they were added. */
     val devices: List<PairedDevice> = emptyList(),
+    /** The phone in use: the one whose library the screens show. */
     val activeId: String = "",
     /** The Size setting: [UiScale.AUTO] follows the desktop, anything else is a factor. */
     val uiScale: Double = UiScale.AUTO,
@@ -51,6 +55,7 @@ data class CompanionConfig(
 ) {
     /** The active phone: the one chosen, else the first there is. */
     val active: PairedDevice? get() = devices.firstOrNull { it.id == activeId } ?: devices.firstOrNull()
+    /** True when there is a phone to connect to. */
     val valid: Boolean get() = active != null
 
     /** A phone's place in the list is its own: an update keeps it where it was. */
@@ -83,6 +88,7 @@ data class CompanionConfig(
     }
 
     companion object {
+        /** The port the phone's LAN server listens on (LanApi.PORT). */
         const val DEFAULT_PORT = 8790
 
         /** The id given to the one phone a config from before several devices names: fixed, so the translation sync keeps its old state. */
