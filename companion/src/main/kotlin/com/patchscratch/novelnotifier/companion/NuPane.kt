@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -281,7 +282,7 @@ private fun NuSyncRow(state: AppState) {
             modifier = Modifier.weight(1f)
         )
         if (api != null) {
-            TextButton(
+            OutlinedButton(
                 onClick = { syncNuNow(state, onConnect = false) },
                 enabled = state.nuSyncState !is NuSyncUi.Running
             ) { Text("Sync now") }

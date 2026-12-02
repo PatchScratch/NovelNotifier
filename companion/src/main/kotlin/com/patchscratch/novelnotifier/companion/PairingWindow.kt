@@ -205,7 +205,7 @@ internal fun PairingPanel(version: String, onPaired: (PairedDevice) -> Unit, onT
             )
             OutlinedButton(onClick = { knocks = 0; round++ }) { Text("Show a new code") }
         }
-        TextButton(onClick = onTypeInstead, modifier = Modifier.padding(top = 12.dp)) {
+        OutlinedButton(onClick = onTypeInstead, modifier = Modifier.padding(top = 12.dp)) {
             Text("Type the address and token instead")
         }
     }

@@ -404,13 +404,15 @@ fun LocalLibraryPane(state: AppState) {
                     modifier = Modifier.weight(0.65f)
                 )
                 // Novel Updates lives beside the library (Batch 7f).
-                TextButton(onClick = { state.nuView = true }) { Text("Novel Updates") }
+                OutlinedButton(onClick = { state.nuView = true }) { Text("Novel Updates") }
+                Spacer(Modifier.width(6.dp))
                 // Translations meet the phone's only when asked for (Wayne's default: a manual "Sync now").
                 if (state.api != null) {
-                    TextButton(onClick = { syncNow(state) }, enabled = !state.busy) { Text("Sync now") }
-                    TextButton(onClick = { state.localView = false }) { Text("Phone") }
+                    OutlinedButton(onClick = { syncNow(state) }, enabled = !state.busy) { Text("Sync now") }
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(onClick = { state.localView = false }) { Text("Phone") }
                 } else {
-                    TextButton(onClick = { state.localView = false }) { Text("Pair a phone…") }
+                    OutlinedButton(onClick = { state.localView = false }) { Text("Pair a phone…") }
                 }
             }
         }
@@ -425,9 +427,9 @@ fun LocalLibraryPane(state: AppState) {
                     }
                 }
                 // The lock files: the picked series' layer under the global one, or the global one alone.
-                TextButton(
+                OutlinedButton(
                     onClick = { state.localLocksFor = state.localSeriesPicked; state.localLocksOpen = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 ) { Text("Translation files…") }
                 LocalShelfRail(state)
                 OutlinedTextField(

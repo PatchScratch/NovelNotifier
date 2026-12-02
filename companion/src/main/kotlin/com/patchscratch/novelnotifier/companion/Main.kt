@@ -332,7 +332,7 @@ private fun NuDataGate(state: AppState) {
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 4.dp)
         )
-        TextButton(onClick = { useOwnNuData(state) }, modifier = Modifier.padding(top = 8.dp)) {
+        OutlinedButton(onClick = { useOwnNuData(state) }, modifier = Modifier.padding(top = 8.dp)) {
             Text("Use this computer's data instead")
         }
     }
@@ -645,7 +645,7 @@ fun ConnectScreen(state: AppState) {
                     enabled = !connecting
                 ) { Text(if (connecting) "Connecting…" else "Connect") }
                 Spacer(Modifier.width(8.dp))
-                TextButton(onClick = { state.forgetDevice(device.id) }, enabled = !connecting) { Text("Forget") }
+                OutlinedButton(onClick = { state.forgetDevice(device.id) }, enabled = !connecting) { Text("Forget") }
             }
         }
         if (state.config.devices.isNotEmpty()) {
@@ -772,7 +772,8 @@ internal fun TypedPairingForm(
                 },
                 enabled = enabled && address.isNotBlank() && token.isNotBlank()
             ) { Text("Connect") }
-            TextButton(onClick = onCancel, enabled = enabled) { Text("Scan a code instead") }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = onCancel, enabled = enabled) { Text("Scan a code instead") }
         }
     }
 }
@@ -784,7 +785,7 @@ private fun DeviceMenu(state: AppState, connected: DeviceStatus?) {
     var confirmForget by remember { mutableStateOf(false) }
     val active = state.active
     Box {
-        TextButton(onClick = { open = true }) {
+        OutlinedButton(onClick = { open = true }) {
             Text(
                 "NovelNotifier Companion — ${active?.name?.ifBlank { "Android" } ?: "no phone"}" +
                     (connected?.let { " (v${it.appVersion})" } ?: "") + " ▾",
@@ -1279,22 +1280,22 @@ fun DetailPane(state: AppState, modifier: Modifier) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(Modifier.padding(top = 6.dp)) {
-                    TextButton(onClick = { rename = true }) { Text("Rename") }
-                    TextButton(onClick = { editDesc = true }) { Text("Description") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    OutlinedButton(onClick = { rename = true }) { Text("Rename") }
+                    OutlinedButton(onClick = { editDesc = true }) { Text("Description") }
                 }
-                Row {
-                    TextButton(onClick = { mergeInto = true }) { Text("Merge into…") }
-                    TextButton(onClick = { moveToLibrary = true }) { Text("Move to library…") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    OutlinedButton(onClick = { mergeInto = true }) { Text("Merge into…") }
+                    OutlinedButton(onClick = { moveToLibrary = true }) { Text("Move to library…") }
                 }
-                Row {
-                    TextButton(
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    OutlinedButton(
                         onClick = { deleteSeries = "trash" },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) { Text("Move to Trash") }
-                    TextButton(
+                    OutlinedButton(
                         onClick = { deleteSeries = "remove" },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) { Text("Remove") }
                 }
             }
@@ -1555,7 +1556,7 @@ private fun BrowserBanner(state: AppState) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(shown.first, style = MaterialTheme.typography.bodySmall)
             if (shown.third) {
-                TextButton(onClick = { state.browser.prepare() }, contentPadding = PaddingValues(0.dp)) { Text("Try again") }
+                OutlinedButton(onClick = { state.browser.prepare() }, modifier = Modifier.padding(top = 4.dp)) { Text("Try again") }
             } else {
                 val fraction = shown.second
                 if (fraction != null) {
@@ -1703,7 +1704,8 @@ private fun AppBody(state: AppState, browserReady: Boolean) {
                     IconButton(onClick = { state.data?.library?.let { loadLibrary(state, it.id) } }) {
                         Icon(Icons.Filled.Refresh, "Refresh")
                     }
-                    TextButton(onClick = { state.disconnect() }) { Text("Disconnect") }
+                    Spacer(Modifier.width(4.dp))
+                    OutlinedButton(onClick = { state.disconnect() }) { Text("Disconnect") }
                 }
             }
         }
