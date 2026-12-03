@@ -1577,6 +1577,8 @@ fun App(state: AppState) {
     // time, told by the banner; SiteClient's platform stands on it from then on.
     LaunchedEffect(state.browser) {
         com.patchscratch.novelnotifier.SiteClient.initialize(state.web)
+        com.patchscratch.novelnotifier.SiteCookies.reader = { url -> state.web.cookiesBlocking(url) }
+        com.patchscratch.novelnotifier.SiteCookies.clearer = { url -> state.web.clearCookies(url) }
         state.browser.prepare()
     }
     val browserState by state.browser.state.collectAsState()

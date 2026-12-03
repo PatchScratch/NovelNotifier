@@ -1,6 +1,5 @@
 package com.patchscratch.novelnotifier
 
-import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -124,12 +123,10 @@ fun alpEpisodeLabel(title: String, tocOrdinal: Int): String {
  * (observed live: the bookshelf fetch hung forever after the login WebView
  * ran; the fix hoists the read to Main).
  */
-internal suspend fun alpCookies(): String =
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-        android.webkit.CookieManager.getInstance().getCookie(ALP_BASE).orEmpty()
-    }
+suspend fun alpCookies(): String =
+    SiteCookies.get(ALP_BASE).orEmpty()
 
-internal suspend fun alpFetch(
+suspend fun alpFetch(
     url: String,
     referer: String? = null,
     // false = anonymous GET. The LOGGED-IN shape of public long chapters
@@ -696,20 +693,20 @@ data class AlpViewerData(
 object AlpTocStore {
     // series key ("/novel/<a>/<c>") → episodeNo → (dispOrder, available)
     private val bySeries = HashMap<String, HashMap<Long, Pair<Int, Boolean>>>()
-    @Volatile private var prefs: android.content.SharedPreferences? = null
+    @Volatile private var writer: ((String, String) -> Unit)? = null
 
     fun seriesKeyOf(url: String): String? =
         Regex("""/novel/\d+/\d+""").find(url)?.value
 
-    fun install(context: android.content.Context) {
-        if (prefs != null) return
-        prefs = context.applicationContext
-            .getSharedPreferences("alp_viewer_toc", android.content.Context.MODE_PRIVATE)
+    /** Installs a persistence backend (SharedPreferences on Android, JSON file on Desktop). */
+    fun install(readAll: () -> Map<String, String>, writeOne: (String, String) -> Unit) {
+        if (writer != null) return
+        writer = writeOne
         synchronized(this) {
-            prefs!!.all.forEach { (key, v) ->
+            readAll().forEach { (key, v) ->
                 val map = HashMap<Long, Pair<Int, Boolean>>()
                 runCatching {
-                    val arr = JSONObject(v.toString())
+                    val arr = JSONObject(v)
                     arr.keys().forEach { no ->
                         val pair = arr.optJSONArray(no) ?: return@forEach
                         map[no.toLong()] = pair.optInt(0) to pair.optBoolean(1)
@@ -729,9 +726,9 @@ object AlpTocStore {
             if (map[no] != pair) { map[no] = pair; changed = true }
         }
         if (changed) {
-            prefs?.edit()?.putString(key, JSONObject().apply {
+            writer?.invoke(key, JSONObject().apply {
                 map.forEach { (no, pr) -> put(no.toString(), JSONArray().put(pr.first).put(pr.second)) }
-            }.toString())?.apply()
+            }.toString())
         }
     }
 
@@ -777,7 +774,7 @@ fun applyAlpDispOrder(
 }
 
 /** Episode id from an /episode/<id> URL (0 when unparseable). */
-internal fun alpEpisodeIdFromUrl(url: String): Long =
+fun alpEpisodeIdFromUrl(url: String): Long =
     Regex("""/episode/(\d+)""").find(url)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 
 /** Parse script#app-cover-data; null when the page carries no viewer block. */
@@ -933,44 +930,6 @@ suspend fun fetchAlpChapterHeadless(chapterUrl: String): ChapterExtract? {
         DebugLog.log("ALP", "headless chapter fetch failed", e)
         null
     }
-}
-
-/**
- * On-check offline catch-up (Wayne, 2026-10-19: "on check download
- * anything new offline"): after a bookshelf sync, any series whose episode
- * count grew AND that already has stored chapters (the per-series offline
- * opt-in marker) gets a bulk job covering the FULL episode list — the bulk
- * service skips stored URLs instantly, so only the new chapters fetch.
- */
-internal suspend fun alpOfflineCatchUp(
-    context: android.content.Context,
-    before: List<AlpWork>,
-    after: List<AlpWork>
-) {
-    val jobs = mutableListOf<BulkJob>()
-    for (fresh in after) {
-        val old = before.firstOrNull { it.id == fresh.id } ?: continue
-        if (fresh.episodeCount <= old.episodeCount) continue
-        if (EpubStore.storedChapters(context, fresh.url).isEmpty()) continue
-        val detail = runCatching { parseAlpWorkPage(alpFetch(fresh.url)) }.getOrNull() ?: continue
-        val ordered = applyAlpDispOrder(detail.episodes, AlpTocStore.forSeries(fresh.url))
-        if (ordered.isEmpty()) continue
-        DebugLog.log(
-            "ALP",
-            "offline catch-up: ${fresh.title} ${old.episodeCount}→${fresh.episodeCount}, enqueue ${ordered.size} episodes"
-        )
-        jobs.add(
-            BulkJob(
-                seriesTitle = fresh.title,
-                seriesUrl = fresh.url,
-                chapters = ordered.mapIndexed { i, ep ->
-                    BulkChapter(ep.url, alpEpisodeLabel(ep.title, i + 1))
-                },
-                meta = null
-            )
-        )
-    }
-    if (jobs.isNotEmpty()) EpubBulkService.startMany(context, jobs)
 }
 
 /**

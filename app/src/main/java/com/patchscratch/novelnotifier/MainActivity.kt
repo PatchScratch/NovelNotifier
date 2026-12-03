@@ -84,6 +84,13 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SiteCookies.reader = { url -> runCatching { android.webkit.CookieManager.getInstance().getCookie(url) }.getOrNull() }
+        SiteCookies.clearer = { _ ->
+            runCatching {
+                android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                android.webkit.CookieManager.getInstance().flush()
+            }
+        }
         enableEdgeToEdge()
         if (intent?.getBooleanExtra("open_login", false) == true) openLoginRequested = true
         handleSeriesDeepLink(intent)

@@ -80,6 +80,10 @@ class SiteChapterExtractor(
             override fun onPageStarted(url: String) {
                 if (url.isNotBlank() && url != "about:blank") {
                     loadedUrl = url
+                    // AlphaPolis's content-viewer.js clears #novelBody when unfocused.
+                    if (url.contains("alphapolis.co.jp", ignoreCase = true)) {
+                        session.evaluateJavascript("try{document.hasFocus=function(){return true;};}catch(e){}") {}
+                    }
                 }
             }
 

@@ -1,12 +1,10 @@
 package com.patchscratch.novelnotifier
 
-import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
 import org.json.JSONObject
-import android.webkit.CookieManager
 import java.net.URL
 import java.net.URLEncoder
 
@@ -126,14 +124,14 @@ enum class SyosetuLoginPage { FORM, VERIFICATION, OTHER }
  * signed in" closed the login screen while the site was still waiting for
  * the code (three attempts on the S20+ before anyone could type it).
  */
-internal fun syosetuLoginPage(url: String): SyosetuLoginPage = when {
+fun syosetuLoginPage(url: String): SyosetuLoginPage = when {
     url.contains("/user2stepauth") -> SyosetuLoginPage.VERIFICATION
     url.contains("/login") -> SyosetuLoginPage.FORM
     else -> SyosetuLoginPage.OTHER
 }
 
 /** A sign-in URL for the log: no query, and a verification token shown only as a stub. */
-internal fun syosetuLoginUrlForLog(url: String): String =
+fun syosetuLoginUrlForLog(url: String): String =
     url.substringBefore('?').replace(Regex("""(/authtoken/)[^/]+"""), "$1…")
 
 /**
@@ -169,7 +167,7 @@ suspend fun fetchSyosetuSessionPage(url: String): SyosetuPage = withContext(Disp
         conn.connectTimeout = 15_000
         conn.readTimeout = 20_000
         conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) NovelNotifier/1.0")
-        val cookies = CookieManager.getInstance().getCookie("https://syosetu.com/").orEmpty()
+        val cookies = SiteCookies.get("https://syosetu.com/").orEmpty()
         if (cookies.isNotBlank()) {
             conn.setRequestProperty("Cookie", cookies)
             if (hop == 0) {
@@ -451,7 +449,7 @@ private suspend fun postSyosetuFormBody(url: String, form: String): String? =
             conn.setRequestProperty("X-Requested-With", "XMLHttpRequest")
             conn.setRequestProperty("Origin", "https://ncode.syosetu.com")
             conn.setRequestProperty("Referer", "https://ncode.syosetu.com/")
-            CookieManager.getInstance().getCookie("https://syosetu.com/")?.let {
+            SiteCookies.get("https://syosetu.com/")?.let {
                 conn.setRequestProperty("Cookie", it)
             }
             conn.outputStream.use { it.write(form.toByteArray()) }
@@ -490,7 +488,7 @@ private suspend fun postSyosetuForm(
             conn.setRequestProperty("Origin", "https://ncode.syosetu.com")
             conn.setRequestProperty("Referer", "https://ncode.syosetu.com/")
         }
-        CookieManager.getInstance().getCookie("https://syosetu.com/")?.let {
+        SiteCookies.get("https://syosetu.com/")?.let {
             conn.setRequestProperty("Cookie", it)
         }
         conn.outputStream.use { it.write(form.toByteArray()) }
@@ -570,7 +568,7 @@ private suspend fun getSyosetuJsonp(url: String): org.json.JSONObject? =
             conn.readTimeout = 20_000
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) NovelNotifier/1.0")
             conn.setRequestProperty("Referer", "https://ncode.syosetu.com/")
-            CookieManager.getInstance().getCookie("https://syosetu.com/")?.let {
+            SiteCookies.get("https://syosetu.com/")?.let {
                 conn.setRequestProperty("Cookie", it)
             }
             val raw = if (conn.responseCode in 200..299)
@@ -679,14 +677,14 @@ suspend fun syosetuDeleteBookmark(userfavId: String): Boolean {
 }
 
 /** Category cache: filesDir/syosetu/categories.json. */
-fun saveSyosetuCategories(context: Context, cats: List<SyosetuCategory>) {
-    syosetuBookmarksFile(context).parentFile!!.resolve("categories.json").writeText(
+fun saveSyosetuCategories(filesDir: File, cats: List<SyosetuCategory>) {
+    syosetuBookmarksFile(filesDir).parentFile!!.resolve("categories.json").writeText(
         JSONArray(cats.map { JSONObject().put("i", it.id).put("n", it.name).put("c", it.count) }).toString()
     )
 }
 
-fun loadSyosetuCategories(context: Context): List<SyosetuCategory> = try {
-    val arr = JSONArray(syosetuBookmarksFile(context).parentFile!!.resolve("categories.json").readText())
+fun loadSyosetuCategories(filesDir: File): List<SyosetuCategory> = try {
+    val arr = JSONArray(syosetuBookmarksFile(filesDir).parentFile!!.resolve("categories.json").readText())
     (0 until arr.length()).mapNotNull { i ->
         val o = arr.optJSONObject(i) ?: return@mapNotNull null
         SyosetuCategory(o.optInt("i"), o.optString("n"), o.optInt("c"))
@@ -756,8 +754,8 @@ data class SyosetuSeriesCache(
     val fetchedAt: Long
 )
 
-fun syosetuSeriesCacheFile(context: Context, ncode: String): File =
-    context.filesDir.resolve("syosetu/series").apply { mkdirs() }.resolve(ncode.uppercase() + ".json")
+fun syosetuSeriesCacheFile(filesDir: File, ncode: String): File =
+    filesDir.resolve("syosetu/series").apply { mkdirs() }.resolve(ncode.uppercase() + ".json")
 
 private fun SyosetuNovel.toJson(): JSONObject = JSONObject()
     .put("ncode", ncode).put("title", title).put("writer", writer)
@@ -775,8 +773,8 @@ private fun novelFromJson(o: JSONObject): SyosetuNovel = SyosetuNovel(
     points = o.optInt("pts"), isR18 = o.optBoolean("r18"), nocgenre = o.optInt("noc")
 )
 
-fun saveSyosetuSeries(context: Context, novel: SyosetuNovel, toc: SyosetuToc) =
-    saveSyosetuSeriesTo(context.filesDir.resolve("syosetu"), novel, toc)
+fun saveSyosetuSeries(filesDir: File, novel: SyosetuNovel, toc: SyosetuToc) =
+    saveSyosetuSeriesTo(filesDir.resolve("syosetu"), novel, toc)
 
 fun saveSyosetuSeriesTo(dir: File, novel: SyosetuNovel, toc: SyosetuToc) {
     try {
@@ -798,14 +796,14 @@ fun saveSyosetuSeriesTo(dir: File, novel: SyosetuNovel, toc: SyosetuToc) {
 /** Cache for [ncode] when it exists and is fresh relative to the incoming
  *  row's lastUpdate ([incomingUpdate]; blank skips the check). */
 fun loadSyosetuSeries(
-    context: Context,
+    filesDir: File,
     ncode: String,
     incomingUpdate: String,
     // Offline fallback: serve a stale cache when the live fetch failed —
     // a possibly-outdated ToC beats a dead-end detail screen.
     allowStale: Boolean = false
 ): SyosetuSeriesCache? =
-    loadSyosetuSeriesFrom(context.filesDir.resolve("syosetu"), ncode, incomingUpdate, allowStale)
+    loadSyosetuSeriesFrom(filesDir.resolve("syosetu"), ncode, incomingUpdate, allowStale)
 
 fun loadSyosetuSeriesFrom(dir: File, ncode: String, incomingUpdate: String, allowStale: Boolean = false): SyosetuSeriesCache? = try {
     val f = dir.resolve("series").apply { mkdirs() }.resolve(ncode.uppercase() + ".json")
@@ -826,19 +824,19 @@ fun loadSyosetuSeriesFrom(dir: File, ncode: String, incomingUpdate: String, allo
 } catch (e: Exception) { null }
 
 /** Bookmarks cache: filesDir/syosetu/bookmarks.json (URL-hash keyed store stays per-site by construction). */
-fun syosetuBookmarksFile(context: Context) =
-    context.filesDir.resolve("syosetu").apply { mkdirs() }.resolve("bookmarks.json")
+fun syosetuBookmarksFile(filesDir: File) =
+    filesDir.resolve("syosetu").apply { mkdirs() }.resolve("bookmarks.json")
 
-fun saveSyosetuBookmarks(context: Context, bookmarks: List<SyosetuBookmark>) {
+fun saveSyosetuBookmarks(filesDir: File, bookmarks: List<SyosetuBookmark>) {
     val arr = JSONArray()
     bookmarks.forEach {
         arr.put(JSONObject().put("n", it.ncode).put("t", it.title).put("c", it.category).put("u", it.updated).put("f", it.userfavId).put("s", it.shioriPos).put("e", it.episodeCount))
     }
-    syosetuBookmarksFile(context).writeText(arr.toString())
+    syosetuBookmarksFile(filesDir).writeText(arr.toString())
 }
 
-fun loadSyosetuBookmarks(context: Context): List<SyosetuBookmark> = try {
-    val arr = JSONArray(syosetuBookmarksFile(context).readText())
+fun loadSyosetuBookmarks(filesDir: File): List<SyosetuBookmark> = try {
+    val arr = JSONArray(syosetuBookmarksFile(filesDir).readText())
     (0 until arr.length()).mapNotNull { i ->
         val row = arr.optJSONObject(i) ?: return@mapNotNull null
         SyosetuBookmark(row.optString("n"), row.optString("t"), row.optString("c"), row.optString("u"), row.optString("f"), row.optInt("s"), row.optInt("e"))

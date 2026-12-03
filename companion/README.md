@@ -10,8 +10,10 @@ logic and no index of its own.
 
 Since 0.2.0 it is also an app of its own: it reads the epubs on the
 computer (shelves, a reader, corrections to translations), keeps the same
-translation lock files as the phone, and syncs translations with the phone
-when asked. See below.
+translation lock files as the phone, syncs translations with the phone
+when asked, and browses & reads Novel Updates, Syosetu (小説家になろう),
+Kakuyomu (カクヨム), and AlphaPolis (アルファポリス) directly via the site
+switcher. See below.
 
 ## What it does (batch 1)
 

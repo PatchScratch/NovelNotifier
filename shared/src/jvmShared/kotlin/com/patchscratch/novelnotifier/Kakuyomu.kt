@@ -1,6 +1,5 @@
 package com.patchscratch.novelnotifier
 
-import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -207,7 +206,7 @@ private const val KAKUYOMU_WORK_FIELDS =
         "adminCoverImageUrl isSexual author { activityName }"
 
 /** GraphQL response (the whole {data:…} envelope) → search result. */
-internal fun parseKakuyomuSearchJson(json: String): KakuyomuSearchResult = try {
+fun parseKakuyomuSearchJson(json: String): KakuyomuSearchResult = try {
     val conn = JSONObject(json).getJSONObject("data").optJSONObject("searchWorks")
     val works = conn?.optJSONArray("nodes")?.let { arr ->
         (0 until arr.length()).mapNotNull { parseWorkNode(arr.optJSONObject(it) ?: return@mapNotNull null) }
@@ -248,7 +247,7 @@ suspend fun fetchKakuyomuSearch(
 }
 
 /** GraphQL response (the whole {data:…} envelope) → ranked rows. */
-internal fun parseKakuyomuRankingsJson(json: String): List<KakuyomuWork> = try {
+fun parseKakuyomuRankingsJson(json: String): List<KakuyomuWork> = try {
     JSONObject(json).getJSONObject("data").optJSONObject("rankedWorks")
         ?.optJSONArray("nodes")?.let { arr ->
             (0 until arr.length()).mapNotNull { parseWorkNode(arr.optJSONObject(it) ?: return@mapNotNull null) }
@@ -330,7 +329,7 @@ fun parseKakuyomuReadingHistory(html: String): Pair<String, String>? {
 // --- Detail + ToC (one GET of the work page; Apollo cache embedded) ----------
 
 /** Plain GET with a browser-ish UA (also used by tests via local fixtures). */
-internal suspend fun fetchKakuyomuHtml(url: String): String = withContext(Dispatchers.IO) {
+suspend fun fetchKakuyomuHtml(url: String): String = withContext(Dispatchers.IO) {
     val conn = URL(url).openConnection() as HttpURLConnection
     conn.connectTimeout = 15_000
     conn.readTimeout = 20_000
@@ -438,10 +437,10 @@ suspend fun fetchKakuyomuWork(id: String): KakuyomuWorkDetail? =
  * start" keep working, and the reader serves stored chapters from the epub
  * store. NOT in backups (like series caches, it re-fetches on first open).
  */
-private fun kakuyomuDetailCacheFile(context: android.content.Context, workId: String): File =
-    File(File(context.filesDir, "kakuyomu_cache"), "$workId.json")
+private fun kakuyomuDetailCacheFile(filesDir: File, workId: String): File =
+    File(File(filesDir, "kakuyomu_cache"), "$workId.json")
 
-internal fun kakuyomuDetailJson(d: KakuyomuWorkDetail): JSONObject = JSONObject().apply {
+fun kakuyomuDetailJson(d: KakuyomuWorkDetail): JSONObject = JSONObject().apply {
     val w = d.work
     put("id", w.id); put("title", w.title); put("catchphrase", w.catchphrase)
     put("genre", w.genre); put("author", w.author); put("end", w.isCompleted)
@@ -458,7 +457,7 @@ internal fun kakuyomuDetailJson(d: KakuyomuWorkDetail): JSONObject = JSONObject(
     })
 }
 
-internal fun parseKakuyomuDetailJson(json: String): KakuyomuWorkDetail? = try {
+fun parseKakuyomuDetailJson(json: String): KakuyomuWorkDetail? = try {
     val row = JSONObject(json)
     val id = row.optString("id")
     if (id.isBlank()) null else KakuyomuWorkDetail(
@@ -487,9 +486,9 @@ internal fun parseKakuyomuDetailJson(json: String): KakuyomuWorkDetail? = try {
     null
 }
 
-fun saveKakuyomuDetail(context: android.content.Context, d: KakuyomuWorkDetail) {
+fun saveKakuyomuDetail(filesDir: File, d: KakuyomuWorkDetail) {
     try {
-        val f = kakuyomuDetailCacheFile(context, d.work.id)
+        val f = kakuyomuDetailCacheFile(filesDir, d.work.id)
         f.parentFile?.mkdirs()
         f.writeText(kakuyomuDetailJson(d).toString())
     } catch (e: Exception) {
@@ -497,8 +496,8 @@ fun saveKakuyomuDetail(context: android.content.Context, d: KakuyomuWorkDetail) 
     }
 }
 
-fun loadKakuyomuDetail(context: android.content.Context, workId: String): KakuyomuWorkDetail? = try {
-    kakuyomuDetailCacheFile(context, workId).takeIf { it.isFile }?.readText()
+fun loadKakuyomuDetail(filesDir: File, workId: String): KakuyomuWorkDetail? = try {
+    kakuyomuDetailCacheFile(filesDir, workId).takeIf { it.isFile }?.readText()
         ?.let { parseKakuyomuDetailJson(it) }
 } catch (e: Exception) {
     null
@@ -544,10 +543,10 @@ private fun KakuyomuWork.toBookmarkJson(): JSONObject = JSONObject().apply {
     put("r18", isSexual); put("rp", readPos)
 }
 
-internal fun kakuyomuBookmarksJson(works: List<KakuyomuWork>): String =
+fun kakuyomuBookmarksJson(works: List<KakuyomuWork>): String =
     JSONArray().apply { works.forEach { put(it.toBookmarkJson()) } }.toString()
 
-internal fun parseKakuyomuBookmarks(json: String): List<KakuyomuWork> = try {
+fun parseKakuyomuBookmarks(json: String): List<KakuyomuWork> = try {
     val arr = JSONArray(json)
     (0 until arr.length()).mapNotNull { i ->
         val row = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -574,10 +573,10 @@ internal fun parseKakuyomuBookmarks(json: String): List<KakuyomuWork> = try {
     emptyList()
 }
 
-fun loadKakuyomuBookmarks(prefs: android.content.SharedPreferences): List<KakuyomuWork> =
+fun loadKakuyomuBookmarks(prefs: KeyValueStore): List<KakuyomuWork> =
     prefs.getString("kakuyomu_bookmarks", null)?.let { parseKakuyomuBookmarks(it) } ?: emptyList()
 
-fun saveKakuyomuBookmarks(prefs: android.content.SharedPreferences, works: List<KakuyomuWork>) {
+fun saveKakuyomuBookmarks(prefs: KeyValueStore, works: List<KakuyomuWork>) {
     prefs.edit { putString("kakuyomu_bookmarks", kakuyomuBookmarksJson(works)) }
 }
 
@@ -595,7 +594,7 @@ private const val KAKUYOMU_GQL_URL = "https://kakuyomu.jp/graphql"
 /** POST/GET to kakuyomu.jp with the WebView session's cookies attached,
  *  following redirects MANUALLY (auto-follow drops custom Cookie headers —
  *  the Syosetu lesson). Body != null → POST as GraphQL JSON. */
-internal suspend fun fetchKakuyomuWithSession(url: String, body: String? = null): String =
+suspend fun fetchKakuyomuWithSession(url: String, body: String? = null): String =
     withContext(Dispatchers.IO) {
         var current = url
         for (hop in 0 until 5) {
@@ -604,7 +603,7 @@ internal suspend fun fetchKakuyomuWithSession(url: String, body: String? = null)
             conn.connectTimeout = 15_000
             conn.readTimeout = 20_000
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) NovelNotifier/1.0")
-            val cookies = android.webkit.CookieManager.getInstance().getCookie("https://kakuyomu.jp/").orEmpty()
+            val cookies = SiteCookies.get("https://kakuyomu.jp/").orEmpty()
             if (cookies.isNotBlank()) conn.setRequestProperty("Cookie", cookies)
             if (body != null) {
                 conn.requestMethod = "POST"
@@ -653,7 +652,7 @@ suspend fun fetchKakuyomuVisitor(): KakuyomuVisitor? {
 
 /** The user's followed works (フォローしている小説), offset-paginated. The
  *  shape is the site's own /users/<name>/following_works page query. */
-internal fun parseKakuyomuFollowsJson(json: String): List<KakuyomuWork> = try {
+fun parseKakuyomuFollowsJson(json: String): List<KakuyomuWork> = try {
     JSONObject(json).getJSONObject("data").optJSONObject("userByScreenName")
         ?.optJSONObject("followingWorks")?.optJSONArray("nodes")?.let { arr ->
             (0 until arr.length()).mapNotNull { parseWorkNode(arr.optJSONObject(it) ?: return@mapNotNull null) }
@@ -723,7 +722,7 @@ suspend fun kakuyomuUnfollow(workId: String): Boolean {
  * from site-side changes, which win. Pure except the follow-push callback,
  * so the merge itself is unit-testable.
  */
-internal fun mergeKakuyomuBookmarks(
+fun mergeKakuyomuBookmarks(
     local: List<KakuyomuWork>,
     site: List<KakuyomuWork>,
     pushedIds: Set<String> = emptySet()

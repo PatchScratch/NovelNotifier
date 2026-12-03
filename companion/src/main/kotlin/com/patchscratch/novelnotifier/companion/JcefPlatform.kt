@@ -7,6 +7,8 @@ import com.patchscratch.novelnotifier.WebPlatform
 import com.patchscratch.novelnotifier.WebSession
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +62,40 @@ class JcefPlatform(internal val engine: BrowserEngine) : WebPlatform {
 
     /** A browser for a site's headless work. The engine must be up: see [BrowserEngine.prepare]. */
     override fun newSession(): WebSession = JcefSession(engine, engine.client())
+
+    /**
+     * Blocking read of the global CEF cookie jar for [url] (including HttpOnly
+     * cookies), safe to call from any background IO thread so headless HTTP
+     * clients (Syosetu, Kakuyomu, AlphaPolis) share sessions with visible
+     * [PaintedPage] logins. Never logs cookie values.
+     */
+    fun cookiesBlocking(url: String, timeoutMs: Long = 350L): String? {
+        if (engine.state.value !is BrowserState.Ready) return null
+        val manager = runCatching { CefCookieManager.getGlobalManager() }.getOrNull() ?: return null
+        val pairs = Collections.synchronizedList(mutableListOf<String>())
+        val latch = CountDownLatch(1)
+        runCatching {
+            manager.visitUrlCookies(url, true, object : CefCookieVisitor {
+                override fun visit(cookie: CefCookie?, count: Int, total: Int, delete: BoolRef?): Boolean {
+                    val name = cookie?.name ?: return true
+                    pairs.add("$name=${cookie.value}")
+                    if (count == total - 1) latch.countDown()
+                    return true
+                }
+            })
+        }.onFailure {
+            DebugLog.log("BROWSER", "cookiesBlocking failed", it)
+            latch.countDown()
+        }
+        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        return synchronized(pairs) { pairs.takeIf { it.isNotEmpty() }?.joinToString("; ") }
+    }
+
+    /** Clears cookies for [url] from the global CEF cookie jar (used on sign-out). */
+    fun clearCookies(url: String) {
+        if (engine.state.value !is BrowserState.Ready) return
+        runCatching { CefCookieManager.getGlobalManager()?.deleteCookies(url, "") }
+    }
 
     /**
      * A browser for a page Compose paints itself (PaintedPage): off-screen

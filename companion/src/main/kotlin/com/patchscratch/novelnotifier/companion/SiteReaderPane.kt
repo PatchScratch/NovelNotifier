@@ -80,7 +80,8 @@ import java.net.URI
 fun SiteReaderPane(
     target: SiteReaderTarget,
     onMarkRead: (Release) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    headlessLoader: (suspend (Release) -> ChapterExtract?)? = null
 ) {
     val files = LocalFiles.current
     val prefs = LocalPrefs.current
@@ -110,14 +111,28 @@ fun SiteReaderPane(
         onDispose { extractor.close() }
     }
     val extractState by extractor.state.collectAsState()
+    var headlessExtract by remember(target.seriesUrl, index) { mutableStateOf<ChapterExtract?>(null) }
+    var headlessBusy by remember(target.seriesUrl, index) { mutableStateOf(false) }
 
-    LaunchedEffect(extractor, index) {
-        if (chapter != null) extractor.load(chapter)
+    LaunchedEffect(extractor, index, headlessLoader) {
+        headlessExtract = null
+        if (chapter == null) return@LaunchedEffect
+        if (headlessLoader != null) {
+            headlessBusy = true
+            val direct = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { headlessLoader(chapter) } }.getOrNull()
+            headlessBusy = false
+            if (direct != null && direct.paragraphs.isNotEmpty()) {
+                headlessExtract = direct
+                return@LaunchedEffect
+            }
+        }
+        extractor.load(chapter)
     }
 
     AppBackHandler { onBack() }
 
-    val showText = viewMode == READER_VIEW_TEXT && extractState is SiteChapterExtractor.State.Extracted
+    val activeExtract = headlessExtract ?: (extractState as? SiteChapterExtractor.State.Extracted)?.chapter
+    val showText = viewMode == READER_VIEW_TEXT && activeExtract != null
 
     Column(Modifier.fillMaxSize()) {
         // Top toolbar
@@ -225,10 +240,9 @@ fun SiteReaderPane(
                     }
                 }
 
-                showText -> {
-                    val extracted = (extractState as SiteChapterExtractor.State.Extracted).chapter
+                showText && activeExtract != null -> {
                     ExtractedTextView(
-                        extract = extracted,
+                        extract = activeExtract,
                         fallbackTitle = chapter?.chapter.orEmpty(),
                         themeKey = readerTheme,
                         serif = serif,

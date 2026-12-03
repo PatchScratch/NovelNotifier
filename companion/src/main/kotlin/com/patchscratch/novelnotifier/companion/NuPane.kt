@@ -83,6 +83,23 @@ fun NuPane(state: AppState) {
     val holders = state.nuHolders()
     val nu = holders.nu
     val prefs = LocalPrefs.current
+    var activeSite by remember { mutableStateOf("nu") }
+    val switchSite: (String) -> Unit = { id ->
+        if (id == THIS_COMPUTER) state.nuView = false
+        else activeSite = id
+    }
+    if (activeSite == "syosetu") {
+        SyosetuDesktopPane(onSwitchSite = switchSite)
+        return
+    }
+    if (activeSite == "kakuyomu") {
+        KakuyomuDesktopPane(onSwitchSite = switchSite)
+        return
+    }
+    if (activeSite == "alphapolis") {
+        AlphaPolisDesktopPane(onSwitchSite = switchSite)
+        return
+    }
     val router = remember { Router() }
     var readerTarget by remember { mutableStateOf<SiteReaderTarget?>(null) }
     val notices = remember { SnackbarHostState() }
@@ -130,7 +147,7 @@ fun NuPane(state: AppState) {
                 onOpenSearch = { router.push(Route.Search) },
                 onOpenDiscover = { router.push(Route.Discover) },
                 activeSite = "nu",
-                onSwitchSite = { id -> if (id == THIS_COMPUTER) state.nuView = false },
+                onSwitchSite = switchSite,
                 onOpenSettings = { showSettings = true },
                 onEditLists = { router.push(Route.EditLists()) },
                 onSaveListOptions = { notifyOff, updateOff -> nu.saveListOptions(notifyOff, updateOff) },
