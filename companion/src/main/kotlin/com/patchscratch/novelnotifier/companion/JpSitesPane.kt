@@ -796,6 +796,7 @@ private fun SyosetuDesktopDetail(
     var toc by remember(ncode) { mutableStateOf<SyosetuToc?>(null) }
     var loading by remember(ncode) { mutableStateOf(true) }
     var status by remember(ncode) { mutableStateOf("") }
+    var translateMeta by remember(ncode) { mutableStateOf(true) }
 
     fun load(force: Boolean) {
         loading = true
@@ -898,6 +899,8 @@ private fun SyosetuDesktopDetail(
                 )
             },
             readOrdinal = readPos,
+            translateMeta = translateMeta,
+            onToggleTranslateMeta = { translateMeta = !translateMeta },
             openOnSiteLabel = "Open on Syosetu",
             onRefresh = { load(force = true) },
             loading = loading
@@ -1155,6 +1158,7 @@ private fun KakuyomuDesktopDetail(
     val scope = rememberCoroutineScope()
     var detail by remember(work.id) { mutableStateOf<KakuyomuWorkDetail?>(null) }
     var loading by remember(work.id) { mutableStateOf(true) }
+    var translateMeta by remember(work.id) { mutableStateOf(true) }
 
     fun load(force: Boolean) {
         loading = true
@@ -1225,6 +1229,8 @@ private fun KakuyomuDesktopDetail(
                 )
             },
             readOrdinal = work.readPos,
+            translateMeta = translateMeta,
+            onToggleTranslateMeta = { translateMeta = !translateMeta },
             openOnSiteLabel = "Open on Kakuyomu",
             onRefresh = { load(force = true) },
             loading = loading
@@ -1538,6 +1544,7 @@ private fun AlphaPolisDesktopDetail(
     val scope = rememberCoroutineScope()
     var detail by remember(work.id) { mutableStateOf<AlpWorkDetail?>(null) }
     var loading by remember(work.id) { mutableStateOf(true) }
+    var translateMeta by remember(work.id) { mutableStateOf(true) }
 
     fun load() {
         loading = true
@@ -1605,6 +1612,8 @@ private fun AlphaPolisDesktopDetail(
                 )
             },
             readOrdinal = readPos,
+            translateMeta = translateMeta,
+            onToggleTranslateMeta = { translateMeta = !translateMeta },
             openOnSiteLabel = "Open on AlphaPolis",
             onRefresh = { load() },
             loading = loading

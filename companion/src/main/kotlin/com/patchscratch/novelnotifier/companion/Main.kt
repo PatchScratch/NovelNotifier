@@ -1614,6 +1614,7 @@ fun App(state: AppState) {
             // What the shared NU screens read; the phone's MainActivity provides the same at its root.
             LocalFiles provides state.desktopHome,
             LocalPrefs provides state.nuPrefs,
+            com.patchscratch.novelnotifier.LocalInfoTranslation provides remember(state.nuPrefs) { DesktopInfoTranslation(state.nuPrefs) },
             LocalListState provides holders.list,
             LocalNovelDetailState provides holders.detail,
             LocalSearchState provides holders.search,
