@@ -903,7 +903,16 @@ private fun SyosetuDesktopDetail(
             onToggleTranslateMeta = { translateMeta = !translateMeta },
             openOnSiteLabel = "Open on Syosetu",
             onRefresh = { load(force = true) },
-            loading = loading
+            loading = loading,
+            infoExtra = {
+                DesktopGenerateCoverButton(
+                    seriesUrl = seriesUrl,
+                    title = novel?.title?.ifBlank { fallbackTitle } ?: fallbackTitle,
+                    author = novel?.writer.orEmpty(),
+                    genre = "",
+                    synopsis = novel?.story.orEmpty()
+                )
+            }
         )
     )
 }
@@ -1233,7 +1242,16 @@ private fun KakuyomuDesktopDetail(
             onToggleTranslateMeta = { translateMeta = !translateMeta },
             openOnSiteLabel = "Open on Kakuyomu",
             onRefresh = { load(force = true) },
-            loading = loading
+            loading = loading,
+            infoExtra = {
+                DesktopGenerateCoverButton(
+                    seriesUrl = seriesUrl,
+                    title = w.title,
+                    author = w.author,
+                    genre = w.genre,
+                    synopsis = w.introduction.ifBlank { w.catchphrase }
+                )
+            }
         )
     )
 }
@@ -1616,7 +1634,16 @@ private fun AlphaPolisDesktopDetail(
             onToggleTranslateMeta = { translateMeta = !translateMeta },
             openOnSiteLabel = "Open on AlphaPolis",
             onRefresh = { load() },
-            loading = loading
+            loading = loading,
+            infoExtra = {
+                DesktopGenerateCoverButton(
+                    seriesUrl = w.url,
+                    title = w.title,
+                    author = w.author,
+                    genre = w.genre,
+                    synopsis = w.introduction
+                )
+            }
         )
     )
 }
