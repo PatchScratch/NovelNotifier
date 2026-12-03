@@ -43,6 +43,9 @@ fun DesktopSettingsDialog(
     var syosetuLoggedIn by remember { mutableStateOf(prefs.getBoolean("syosetu_logged_in", false)) }
     var kakuyomuLoggedIn by remember { mutableStateOf(prefs.getBoolean("kakuyomu_logged_in", false)) }
     var alpLoggedIn by remember { mutableStateOf(prefs.getBoolean("alphapolis_logged_in", false)) }
+    val libDir = state.config.libraryFolder.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+    var trashInfo by remember(libDir) { mutableStateOf(libDir?.let { state.local.trashSummary(it) } ?: (0 to 0L)) }
+    var confirmEmptyTrash by remember { mutableStateOf(false) }
 
     val themeOptions = listOf(
         "system" to "System",
@@ -146,6 +149,32 @@ fun DesktopSettingsDialog(
                     SiteCookies.clear("https://www.alphapolis.co.jp/")
                     prefs.edit { putBoolean("alphapolis_logged_in", false) }
                     alpLoggedIn = false
+                }
+
+                if (libDir != null) {
+                    HorizontalDivider()
+                    Text("Trash", style = MaterialTheme.typography.titleSmall)
+                    val (tCount, tBytes) = trashInfo
+                    val mb = "%.1f MB".format(tBytes / (1024.0 * 1024.0))
+                    Text(
+                        if (tCount == 0) "Trash is empty." else "$tCount file(s) ($mb) in .Trash.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (tCount > 0) {
+                        if (confirmEmptyTrash) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    state.local.emptyTrash(libDir)
+                                    trashInfo = state.local.trashSummary(libDir)
+                                    confirmEmptyTrash = false
+                                }) { Text("Confirm permanent delete") }
+                                OutlinedButton(onClick = { confirmEmptyTrash = false }) { Text("Cancel") }
+                            }
+                        } else {
+                            OutlinedButton(onClick = { confirmEmptyTrash = true }) { Text("Empty Trash…") }
+                        }
+                    }
                 }
             }
         },

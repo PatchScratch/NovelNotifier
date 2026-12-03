@@ -379,6 +379,9 @@ fun LocalLibraryPane(state: AppState) {
     val drawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
+    var localSort by remember { mutableStateOf(LocalSort.TITLE_ASC) }
+    var showMergeDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
     val switchSite: (String) -> Unit = { id ->
         drawerScope.launch { drawerState.close() }
         if (id == "local:this-computer") {
@@ -522,18 +525,44 @@ fun LocalLibraryPane(state: AppState) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
                 )
-                // The bulk bar: what the checkboxes picked goes to a shelf together.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    LocalSort.entries.forEach { s ->
+                        OutlinedButton(
+                            onClick = { localSort = s },
+                            enabled = localSort != s,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text(s.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+                // The bulk bar: shelf, merge (when ≥2 selected), or trash-first delete.
                 if (state.localSelection.isNotEmpty()) {
                     Surface(tonalElevation = 4.dp) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text("${state.localSelection.size} selected", style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.weight(1f))
-                            BulkShelfMenu(state)
-                            Spacer(Modifier.width(4.dp))
-                            TextButton(onClick = { state.localSelection = emptySet() }) { Text("Clear") }
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Text("${state.localSelection.size} selected", style = MaterialTheme.typography.labelLarge)
+                                Spacer(Modifier.weight(1f))
+                                BulkShelfMenu(state)
+                                Spacer(Modifier.width(4.dp))
+                                TextButton(onClick = { state.localSelection = emptySet() }) { Text("Clear") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                if (state.localSelection.size >= 2) {
+                                    OutlinedButton(
+                                        onClick = { showMergeDialog = true },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Merge…") }
+                                }
+                                OutlinedButton(
+                                    onClick = { showDeleteDialog = true },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Delete…") }
+                            }
                         }
                     }
                 }
@@ -545,8 +574,8 @@ fun LocalLibraryPane(state: AppState) {
                         modifier = Modifier.padding(16.dp)
                     )
                 }
-                val visible = remember(state.localSeries, state.localShelves, state.localFilter, state.localQuery) {
-                    visibleLocalSeries(state)
+                val visible = remember(state.localSeries, state.localShelves, state.localFilter, state.localQuery, localSort) {
+                    localSort.apply(visibleLocalSeries(state))
                 }
                 val shelves = state.localShelves
                 LazyColumn(Modifier.weight(1f)) {
@@ -729,6 +758,75 @@ fun LocalLibraryPane(state: AppState) {
             }
         }
     }
+    }
+    if (showMergeDialog) {
+        val picked = state.localSeries.filter { it.id in state.localSelection }
+        AlertDialog(
+            onDismissRequest = { showMergeDialog = false },
+            title = { Text("Merge ${picked.size} series into…") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Choose the target series. All volumes from the other selected series will move into it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    picked.forEach { target ->
+                        OutlinedButton(
+                            onClick = {
+                                val moved = state.local.mergeSeries(state.localSelection, target.id)
+                                state.localSeries = state.local.series()
+                                state.localShelves = state.local.shelves()
+                                state.localSelection = emptySet()
+                                state.message = "Merged $moved volume(s) into ${target.name}."
+                                showMergeDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(target.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMergeDialog = false }) { Text("Cancel") } }
+        )
+    }
+    if (showDeleteDialog) {
+        val count = state.localSelection.size
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Remove $count series?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Nothing is permanently deleted here. Move to Trash puts the ePub files into .Trash (empty it in Settings), or Remove only keeps the files where they are.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val (removed, failed) = state.local.removeSeries(state.localSelection, moveToTrash = true)
+                            state.localSeries = state.local.series()
+                            state.localShelves = state.local.shelves()
+                            state.localSelection = emptySet()
+                            state.message = if (failed > 0) "Moved $removed book(s) to Trash; $failed could not be moved and stayed." else "Moved $removed book(s) to Trash."
+                            showDeleteDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Move to Trash") }
+                    OutlinedButton(
+                        onClick = {
+                            val (removed, _) = state.local.removeSeries(state.localSelection, moveToTrash = false)
+                            state.localSeries = state.local.series()
+                            state.localShelves = state.local.shelves()
+                            state.localSelection = emptySet()
+                            state.message = "Removed $removed book(s) from library (files kept)."
+                            showDeleteDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Remove from library only") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") } }
+        )
     }
     if (showSettings) DesktopSettingsDialog(state) { showSettings = false }
     if (state.localLocksOpen) LocalLockFilesEditor(state)

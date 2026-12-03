@@ -290,23 +290,127 @@ class LocalLibrary(private val home: File) {
         }
     }
 
+    /** Merge all volumes of [sourceIds] into [targetId] by recording an explicit `seriesId` on each book. */
+    fun mergeSeries(sourceIds: Set<String>, targetId: String): Int = synchronized(indexLock) {
+        val sources = sourceIds - targetId
+        if (sources.isEmpty()) return@synchronized 0
+        val o = index()
+        val arr = o.optJSONArray("books") ?: return@synchronized 0
+        var moved = 0
+        for (i in 0 until arr.length()) {
+            val b = arr.optJSONObject(i) ?: continue
+            val currentId = b.optString("seriesId").ifBlank { LibraryTitles.seriesKey(b.optString("title")) }
+            if (currentId in sources) {
+                b.put("seriesId", targetId)
+                moved++
+            }
+        }
+        if (moved > 0) {
+            val shelves = shelvesOf(o)
+            val cleaned = shelves.copy(assign = shelves.assign.filterKeys { it !in sources })
+            o.put("shelves", JSONObject(Categories.toJson(cleaned)))
+            save()
+        }
+        moved
+    }
+
+    /**
+     * Trash-first removal matching Android v3.3:
+     * - `moveToTrash = false`: removes from the index only; files stay untouched.
+     * - `moveToTrash = true`: moves each book into a sibling `.Trash/` folder; any
+     *   file that cannot be moved stays on disk and stays in the index (fail-safe).
+     * Returns `(removedBooks, failedFiles)`.
+     */
+    fun removeSeries(ids: Set<String>, moveToTrash: Boolean): Pair<Int, Int> = synchronized(indexLock) {
+        if (ids.isEmpty()) return@synchronized 0 to 0
+        val o = index()
+        val arr = o.optJSONArray("books") ?: return@synchronized 0 to 0
+        val kept = JSONArray()
+        var removed = 0
+        var failed = 0
+        val stillPresentIds = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val b = arr.optJSONObject(i) ?: continue
+            val sid = b.optString("seriesId").ifBlank { LibraryTitles.seriesKey(b.optString("title")) }
+            if (sid !in ids) {
+                kept.put(b)
+                continue
+            }
+            if (moveToTrash) {
+                val src = File(b.optString("path"))
+                val ok = !src.exists() || runCatching {
+                    val trashDir = File(src.parentFile, ".Trash").apply { mkdirs() }
+                    var dst = File(trashDir, src.name)
+                    if (dst.exists()) {
+                        dst = File(trashDir, "${src.nameWithoutExtension}-${System.currentTimeMillis()}.${src.extension}")
+                    }
+                    java.nio.file.Files.move(src.toPath(), dst.toPath())
+                    true
+                }.getOrDefault(false)
+                if (!ok) {
+                    failed++
+                    kept.put(b)
+                    stillPresentIds.add(sid)
+                    continue
+                }
+            }
+            removed++
+        }
+        if (removed > 0) {
+            o.put("books", kept)
+            val dropped = ids - stillPresentIds
+            val shelves = shelvesOf(o)
+            val cleaned = shelves.copy(assign = shelves.assign.filterKeys { it !in dropped })
+            o.put("shelves", JSONObject(Categories.toJson(cleaned)))
+            save()
+        }
+        removed to failed
+    }
+
+    /** Returns `(fileCount, totalBytes)` currently sitting in `<folder>/.Trash`. */
+    fun trashSummary(folder: File): Pair<Int, Long> {
+        val trashDir = File(folder, ".Trash")
+        if (!trashDir.isDirectory) return 0 to 0L
+        val files = trashDir.listFiles()?.filter { it.isFile }.orEmpty()
+        return files.size to files.sumOf { it.length() }
+    }
+
+    /** Permanently deletes all files inside `<folder>/.Trash`. Returns how many were deleted. */
+    fun emptyTrash(folder: File): Int {
+        val trashDir = File(folder, ".Trash")
+        if (!trashDir.isDirectory) return 0
+        var deleted = 0
+        trashDir.listFiles()?.forEach { f -> if (f.isFile && f.delete()) deleted++ }
+        return deleted
+    }
+
     private fun seriesOf(o: JSONObject): List<Series> {
         val notes = HashMap<String, JSONObject>()
         o.optJSONArray("series")?.let { arr ->
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { notes[it.optString("id")] = it }
         }
+        val explicitId = HashMap<String, String>()
+        o.optJSONArray("books")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val b = arr.optJSONObject(i) ?: continue
+                val sid = b.optString("seriesId")
+                if (sid.isNotBlank()) explicitId[b.optString("path")] = sid
+            }
+        }
         // A book whose file is gone is not listed until it is back; its entry, and where
         // the reader left it, stay in the index.
-        return booksOf(o).filter { File(it.path).isFile }.groupBy { LibraryTitles.seriesKey(it.title) }.map { (key, volumes) ->
-            val ordered = volumes.sortedWith(compareBy({ LibraryTitles.volumeNumber(it.title) }, { it.title }))
-            val note = notes[key]
-            Series(
-                key,
-                note?.optString("name").orEmpty().ifBlank { LibraryTitles.strippedTitle(ordered.first().title) },
-                ordered,
-                note?.optString("description").orEmpty()
-            )
-        }.sortedBy { it.name.lowercase() }
+        return booksOf(o).filter { File(it.path).isFile }
+            .groupBy { explicitId[it.path] ?: LibraryTitles.seriesKey(it.title) }
+            .map { (key, volumes) ->
+                val ordered = volumes.sortedWith(compareBy({ LibraryTitles.volumeNumber(it.title) }, { it.title }))
+                val note = notes[key]
+                Series(
+                    key,
+                    note?.optString("name").orEmpty().ifBlank { LibraryTitles.strippedTitle(ordered.first().title) },
+                    ordered,
+                    note?.optString("description").orEmpty()
+                )
+            }.sortedBy { it.name.lowercase() }
     }
 
     private fun shelvesOf(o: JSONObject): CategoryState =
@@ -338,6 +442,28 @@ class LocalLibrary(private val home: File) {
 }
 
 // --- what the rail shows: the phone's drawer, with its counts and its filter -------------
+
+/** Sort modes for This computer's library (matching the phone's four sort modes). */
+enum class LocalSort(val label: String) {
+    TITLE_ASC("A–Z"),
+    TITLE_DESC("Z–A"),
+    UNREAD_DESC("Unread"),
+    VOLUMES_DESC("Volumes");
+
+    /** Returns [series] sorted according to this mode. */
+    fun apply(series: List<LocalLibrary.Series>): List<LocalLibrary.Series> = when (this) {
+        TITLE_ASC -> series.sortedBy { it.name.lowercase() }
+        TITLE_DESC -> series.sortedByDescending { it.name.lowercase() }
+        UNREAD_DESC -> series.sortedWith(
+            compareByDescending<LocalLibrary.Series> { s -> s.volumes.sumOf { maxOf(0, it.chapters - it.lastChapter) } }
+                .thenBy { it.name.lowercase() }
+        )
+        VOLUMES_DESC -> series.sortedWith(
+            compareByDescending<LocalLibrary.Series> { it.volumes.size }
+                .thenBy { it.name.lowercase() }
+        )
+    }
+}
 
 /** How many of [series] sit on the shelf [shelfId]; a series sits on one shelf or none. */
 fun seriesOn(shelfId: String, series: List<LocalLibrary.Series>, shelves: CategoryState): Int =
