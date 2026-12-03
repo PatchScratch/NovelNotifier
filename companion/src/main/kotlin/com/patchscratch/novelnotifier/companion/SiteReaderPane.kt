@@ -68,6 +68,7 @@ import com.patchscratch.novelnotifier.saveReaderTheme
 import com.patchscratch.novelnotifier.saveReaderView
 import java.awt.Desktop
 import java.net.URI
+import kotlinx.coroutines.launch
 
 /**
  * Desktop site reader for web-novel chapters (Novel Updates first): extracts
@@ -81,7 +82,8 @@ fun SiteReaderPane(
     target: SiteReaderTarget,
     onMarkRead: (Release) -> Unit,
     onBack: () -> Unit,
-    headlessLoader: (suspend (Release) -> ChapterExtract?)? = null
+    headlessLoader: (suspend (Release) -> ChapterExtract?)? = null,
+    enableTranslation: Boolean = false
 ) {
     val files = LocalFiles.current
     val prefs = LocalPrefs.current
@@ -111,27 +113,63 @@ fun SiteReaderPane(
         onDispose { extractor.close() }
     }
     val extractState by extractor.state.collectAsState()
+    var cachedExtract by remember(target.seriesUrl, index) { mutableStateOf<ChapterExtract?>(null) }
     var headlessExtract by remember(target.seriesUrl, index) { mutableStateOf<ChapterExtract?>(null) }
-    var headlessBusy by remember(target.seriesUrl, index) { mutableStateOf(false) }
+    var forceReloadNonce by remember(target.seriesUrl, index) { mutableIntStateOf(0) }
 
-    LaunchedEffect(extractor, index, headlessLoader) {
+    val translationsDir = remember(files) { java.io.File(files, "site_translations") }
+    val seriesSidecarId = remember(target.seriesUrl) { com.patchscratch.novelnotifier.SeriesNameIndex.hashOf(target.seriesUrl) }
+    var translatedParagraphs by remember(target.seriesUrl, index) {
+        mutableStateOf<List<String>?>(
+            if (enableTranslation) com.patchscratch.novelnotifier.TranslationSidecar.get(translationsDir, seriesSidecarId, index)
+            else null
+        )
+    }
+    var translating by remember(target.seriesUrl, index) { mutableStateOf(false) }
+    var translateError by remember(target.seriesUrl, index) { mutableStateOf<String?>(null) }
+    // 0 = Both (JP + EN), 1 = EN only, 2 = JP only
+    var xlateDisplay by remember { mutableIntStateOf(0) }
+    var editingParagraph by remember(target.seriesUrl, index) { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(extractor, index, headlessLoader, forceReloadNonce) {
+        cachedExtract = null
         headlessExtract = null
         if (chapter == null) return@LaunchedEffect
+        if (forceReloadNonce == 0) {
+            val cached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                SiteChapterCache.load(files, target.seriesUrl, chapter.url)
+            }
+            if (cached != null) {
+                cachedExtract = cached
+                return@LaunchedEffect
+            }
+        }
         if (headlessLoader != null) {
-            headlessBusy = true
             val direct = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { headlessLoader(chapter) } }.getOrNull()
-            headlessBusy = false
             if (direct != null && direct.paragraphs.isNotEmpty()) {
                 headlessExtract = direct
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    SiteChapterCache.save(files, target.seriesUrl, chapter.url, direct)
+                }
                 return@LaunchedEffect
             }
         }
         extractor.load(chapter)
     }
 
+    // Auto-save chapters extracted via SiteChapterExtractor into the offline cache.
+    LaunchedEffect(extractState, chapter) {
+        val ext = (extractState as? SiteChapterExtractor.State.Extracted)?.chapter
+        if (ext != null && chapter != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                SiteChapterCache.save(files, target.seriesUrl, chapter.url, ext)
+            }
+        }
+    }
+
     AppBackHandler { onBack() }
 
-    val activeExtract = headlessExtract ?: (extractState as? SiteChapterExtractor.State.Extracted)?.chapter
+    val activeExtract = cachedExtract ?: headlessExtract ?: (extractState as? SiteChapterExtractor.State.Extracted)?.chapter
     val showText = viewMode == READER_VIEW_TEXT && activeExtract != null
 
     Column(Modifier.fillMaxSize()) {
@@ -160,6 +198,47 @@ fun SiteReaderPane(
                 }
                 if (chapter != null) {
                     OutlinedButton(onClick = { onMarkRead(chapter) }) { Text("Mark read") }
+                    OutlinedButton(onClick = { forceReloadNonce++ }) { Text("Re-download") }
+                }
+                if (enableTranslation && activeExtract != null) {
+                    OutlinedButton(
+                        onClick = {
+                            if (translating) return@OutlinedButton
+                            val apiKey = prefs.getString("xlate_key", "").orEmpty().trim()
+                            val apiUrl = prefs.getString("xlate_url", "https://api.openai.com/v1").orEmpty().trim()
+                            val model = prefs.getString("xlate_model", "gpt-4o-mini").orEmpty().trim()
+                            if (apiKey.isBlank()) {
+                                translateError = "Set your AI Translation API key in Settings first."
+                                return@OutlinedButton
+                            }
+                            translating = true
+                            translateError = null
+                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                val res = runCatching {
+                                    com.patchscratch.novelnotifier.TranslationClient.translate(
+                                        endpointBase = apiUrl,
+                                        apiKey = apiKey,
+                                        model = model,
+                                        paragraphs = activeExtract.paragraphs
+                                    )
+                                }.getOrNull()
+                                if (res != null) {
+                                    val merged = com.patchscratch.novelnotifier.TranslationSidecar.putMerged(
+                                        translationsDir, seriesSidecarId, index, res
+                                    )
+                                    translatedParagraphs = merged.paragraphs
+                                } else {
+                                    translateError = "Translation failed — check API key/URL in Settings."
+                                }
+                                translating = false
+                            }
+                        },
+                        enabled = !translating
+                    ) { Text(if (translating) "Translating…" else "Translate") }
+                    if (translatedParagraphs != null) {
+                        val modeLabel = when (xlateDisplay) { 0 -> "Both"; 1 -> "EN"; else -> "JP" }
+                        OutlinedButton(onClick = { xlateDisplay = (xlateDisplay + 1) % 3 }) { Text(modeLabel) }
+                    }
                 }
                 OutlinedButton(onClick = {
                     val next = if (viewMode == READER_VIEW_TEXT) READER_VIEW_WEB else READER_VIEW_TEXT
@@ -241,13 +320,26 @@ fun SiteReaderPane(
                 }
 
                 showText && activeExtract != null -> {
-                    ExtractedTextView(
-                        extract = activeExtract,
-                        fallbackTitle = chapter?.chapter.orEmpty(),
-                        themeKey = readerTheme,
-                        serif = serif,
-                        fontSize = fontSize
-                    )
+                    Column(Modifier.fillMaxSize()) {
+                        translateError?.let { err ->
+                            Text(
+                                err,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                        }
+                        ExtractedTextView(
+                            extract = activeExtract,
+                            fallbackTitle = chapter?.chapter.orEmpty(),
+                            themeKey = readerTheme,
+                            serif = serif,
+                            fontSize = fontSize,
+                            translations = if (enableTranslation && xlateDisplay != 2) translatedParagraphs else null,
+                            hideOriginal = enableTranslation && xlateDisplay == 1 && translatedParagraphs != null,
+                            onEditParagraph = if (enableTranslation && translatedParagraphs != null) { p -> editingParagraph = p } else null
+                        )
+                    }
                 }
 
                 else -> {
@@ -321,6 +413,51 @@ fun SiteReaderPane(
             confirmButton = { TextButton(onClick = { chaptersOpen = false }) { Text("Close") } }
         )
     }
+
+    val editIdx = editingParagraph
+    val editExtract = activeExtract
+    val editTrans = translatedParagraphs
+    if (editIdx != null && editExtract != null && editTrans != null && editIdx in editExtract.paragraphs.indices) {
+        var draft by remember(editIdx) { mutableStateOf(editTrans.getOrElse(editIdx) { "" }) }
+        AlertDialog(
+            onDismissRequest = { editingParagraph = null },
+            title = { Text("Correct translation (paragraph ${editIdx + 1})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        editExtract.paragraphs[editIdx],
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val updated = com.patchscratch.novelnotifier.TranslationSidecar.edit(
+                        translationsDir, seriesSidecarId, index, editIdx, draft
+                    )
+                    if (updated != null) translatedParagraphs = updated
+                    editingParagraph = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        com.patchscratch.novelnotifier.TranslationSidecar.clearEdit(
+                            translationsDir, seriesSidecarId, index, editIdx
+                        )
+                        editingParagraph = null
+                    }) { Text("Use machine again") }
+                    TextButton(onClick = { editingParagraph = null }) { Text("Cancel") }
+                }
+            }
+        )
+    }
 }
 
 /** Slim banner above the live web pane explaining why the website is shown. */
@@ -353,7 +490,10 @@ private fun ExtractedTextView(
     fallbackTitle: String,
     themeKey: String,
     serif: Boolean,
-    fontSize: Int
+    fontSize: Int,
+    translations: List<String>? = null,
+    hideOriginal: Boolean = false,
+    onEditParagraph: ((Int) -> Unit)? = null
 ) {
     val (bg, fg) = when (themeKey) {
         "sepia" -> Color(0xFFF4ECD8) to Color(0xFF3B2F23)
@@ -385,14 +525,29 @@ private fun ExtractedTextView(
                 modifier = Modifier.padding(bottom = 20.dp)
             )
             extract.paragraphs.forEachIndexed { i, para ->
-                Text(
-                    para,
-                    color = fg,
-                    fontFamily = family,
-                    fontSize = fontSize.sp,
-                    lineHeight = (fontSize * 1.65f).sp,
-                    modifier = Modifier.padding(bottom = 14.dp)
-                )
+                val tr = translations?.getOrNull(i)?.takeIf { it.isNotBlank() }
+                if (!hideOriginal || tr == null) {
+                    Text(
+                        para,
+                        color = if (tr != null) fg.copy(alpha = 0.65f) else fg,
+                        fontFamily = family,
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize * 1.65f).sp,
+                        modifier = Modifier.padding(bottom = if (tr != null) 4.dp else 14.dp)
+                    )
+                }
+                if (tr != null) {
+                    Text(
+                        tr,
+                        color = fg,
+                        fontFamily = family,
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize * 1.65f).sp,
+                        modifier = Modifier
+                            .let { m -> if (onEditParagraph != null) m.clickable { onEditParagraph(i) } else m }
+                            .padding(bottom = 14.dp)
+                    )
+                }
                 imagesByPara[i]?.forEach { url ->
                     CoverImage(
                         model = url,

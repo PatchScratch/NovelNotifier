@@ -182,7 +182,7 @@ object TranslationClient {
     }
 
     /** Escape string-internal double quotes so the array parses again. */
-    internal fun escapeInnerQuotes(slice: String): String {
+    fun escapeInnerQuotes(slice: String): String {
         val sb = StringBuilder(slice.length + 16)
         var inString = false
         var i = 0

@@ -13,7 +13,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +45,9 @@ fun DesktopSettingsDialog(
     var syosetuLoggedIn by remember { mutableStateOf(prefs.getBoolean("syosetu_logged_in", false)) }
     var kakuyomuLoggedIn by remember { mutableStateOf(prefs.getBoolean("kakuyomu_logged_in", false)) }
     var alpLoggedIn by remember { mutableStateOf(prefs.getBoolean("alphapolis_logged_in", false)) }
+    var xlateUrl by remember { mutableStateOf(prefs.getString("xlate_url", "https://api.openai.com/v1").orEmpty()) }
+    var xlateKey by remember { mutableStateOf(prefs.getString("xlate_key", "").orEmpty()) }
+    var xlateModel by remember { mutableStateOf(prefs.getString("xlate_model", "gpt-4o-mini").orEmpty()) }
     val libDir = state.config.libraryFolder.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
     var trashInfo by remember(libDir) { mutableStateOf(libDir?.let { state.local.trashSummary(it) } ?: (0 to 0L)) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
@@ -150,6 +155,32 @@ fun DesktopSettingsDialog(
                     prefs.edit { putBoolean("alphapolis_logged_in", false) }
                     alpLoggedIn = false
                 }
+
+                HorizontalDivider()
+
+                Text("AI Translation (JP sites)", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(
+                    value = xlateUrl,
+                    onValueChange = { xlateUrl = it; prefs.edit { putString("xlate_url", it.trim()) } },
+                    label = { Text("API base URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = xlateKey,
+                    onValueChange = { xlateKey = it; prefs.edit { putString("xlate_key", it.trim()) } },
+                    label = { Text("API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = xlateModel,
+                    onValueChange = { xlateModel = it; prefs.edit { putString("xlate_model", it.trim()) } },
+                    label = { Text("Model") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 if (libDir != null) {
                     HorizontalDivider()

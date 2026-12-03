@@ -611,7 +611,8 @@ fun SyosetuDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
                             notice("Bookmark this series to save しおり on Syosetu.")
                         }
                     },
-                    onBack = { readerTarget = null }
+                    onBack = { readerTarget = null },
+                    enableTranslation = true
                 )
             }
 
@@ -995,7 +996,8 @@ fun KakuyomuDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
                             }
                         }
                     },
-                    onBack = { readerTarget = null }
+                    onBack = { readerTarget = null },
+                    enableTranslation = true
                 )
             }
 
@@ -1374,6 +1376,7 @@ fun AlphaPolisDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
                         }
                     },
                     onBack = { readerTarget = null },
+                    enableTranslation = true,
                     headlessLoader = { rel ->
                         val res = fetchAlpChapterHeadless(rel.url)
                         if (res != null && res.paragraphs.isNotEmpty()) {
