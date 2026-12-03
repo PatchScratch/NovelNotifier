@@ -443,26 +443,6 @@ private fun domKey(code: Int, location: Int): Pair<String, String>? {
         java.awt.event.KeyEvent.VK_INSERT -> "Insert" to "Insert"
         in java.awt.event.KeyEvent.VK_F1..java.awt.event.KeyEvent.VK_F12 ->
             "F${code - java.awt.event.KeyEvent.VK_F1 + 1}" to "F${code - java.awt.event.KeyEvent.VK_F1 + 1}"
-        in java.awt.event.KeyEvent.VK_NUMPAD0..java.awt.event.KeyEvent.VK_NUMPAD9 -> {
-            val digit = (code - java.awt.event.KeyEvent.VK_NUMPAD0).toString()
-            "Numpad$digit" to digit
-        }
-        java.awt.event.KeyEvent.VK_ADD -> "NumpadAdd" to "+"
-        java.awt.event.KeyEvent.VK_SUBTRACT -> "NumpadSubtract" to "-"
-        java.awt.event.KeyEvent.VK_MULTIPLY -> "NumpadMultiply" to "*"
-        java.awt.event.KeyEvent.VK_DIVIDE -> "NumpadDivide" to "/"
-        // punctuation: the typed character is the key; this is the DOM code
-        java.awt.event.KeyEvent.VK_BACK_QUOTE -> "Backquote" to "`"
-        java.awt.event.KeyEvent.VK_MINUS -> "Minus" to "-"
-        java.awt.event.KeyEvent.VK_EQUALS -> "Equals" to "="
-        java.awt.event.KeyEvent.VK_OPEN_BRACKET -> "BracketLeft" to "["
-        java.awt.event.KeyEvent.VK_BACK_SLASH -> "Backslash" to "\\"
-        java.awt.event.KeyEvent.VK_CLOSE_BRACKET -> "BracketRight" to "]"
-        java.awt.event.KeyEvent.VK_SEMICOLON -> "Semicolon" to ";"
-        java.awt.event.KeyEvent.VK_QUOTE -> "Quote" to "'"
-        java.awt.event.KeyEvent.VK_COMMA -> "Comma" to ","
-        java.awt.event.KeyEvent.VK_PERIOD -> "Period" to "."
-        java.awt.event.KeyEvent.VK_SLASH -> "Slash" to "/"
         else -> null
     }
 }
