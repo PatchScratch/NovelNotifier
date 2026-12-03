@@ -378,6 +378,7 @@ fun LocalLibraryPane(state: AppState) {
     LaunchedEffect(state.config.libraryFolder) { scanLocalLibrary(state, openFirst = true) }
     val drawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    var showSettings by remember { mutableStateOf(false) }
     val switchSite: (String) -> Unit = { id ->
         drawerScope.launch { drawerState.close() }
         if (id == "local:this-computer") {
@@ -426,6 +427,14 @@ fun LocalLibraryPane(state: AppState) {
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Translation files…") }
+                    HorizontalDivider()
+                    OutlinedButton(
+                        onClick = {
+                            drawerScope.launch { drawerState.close() }
+                            showSettings = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Settings") }
                 }
             }
         }
@@ -436,11 +445,12 @@ fun LocalLibraryPane(state: AppState) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                OutlinedButton(
-                    onClick = { drawerScope.launch { drawerState.open() } },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                ) { Text("☰") }
-                Spacer(Modifier.width(8.dp))
+                androidx.compose.material3.IconButton(
+                    onClick = { drawerScope.launch { drawerState.open() } }
+                ) {
+                    Text("☰", style = MaterialTheme.typography.titleLarge)
+                }
+                Spacer(Modifier.width(4.dp))
                 Text("This computer's library", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 if (state.busy) {
                     Spacer(Modifier.width(8.dp))
@@ -486,7 +496,7 @@ fun LocalLibraryPane(state: AppState) {
                     Spacer(Modifier.width(6.dp))
                     OutlinedButton(onClick = { state.localView = false }) { Text("Phone") }
                 } else {
-                    OutlinedButton(onClick = { state.localView = false }) { Text("Pair a phone…") }
+                    OutlinedButton(onClick = { showSettings = true }) { Text("Settings") }
                 }
             }
         }
@@ -719,6 +729,32 @@ fun LocalLibraryPane(state: AppState) {
             }
         }
     }
+    }
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("Settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Devices & Pairing", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (state.api != null) "Connected to ${state.status?.device?.ifBlank { null } ?: "paired device"}."
+                        else "Pair a phone or tablet over Wi-Fi to sync your library, covers, and translations.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            showSettings = false
+                            state.localView = false
+                            state.nuView = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (state.api != null) "Manage paired devices…" else "Pair a phone…") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Close") } }
+        )
     }
     if (state.localLocksOpen) LocalLockFilesEditor(state)
     state.localCompare?.let { LocalCompareDialog(state) }

@@ -153,7 +153,8 @@ class AppState {
 
     // Batch 7: the desktop's own library, which needs no phone. Its index
     // lives under the home directory; the books stay where they are.
-    var localView by mutableStateOf(System.getProperty("novelnotifier.startView") == "library")
+    /** Default startup view is This computer's library unless overridden via `-Dnovelnotifier.startView=nu|connect`. */
+    var localView by mutableStateOf(System.getProperty("novelnotifier.startView") !in setOf("nu", "connect"))
     var localSeries by mutableStateOf<List<LocalLibrary.Series>>(emptyList())
     var localSeriesPicked by mutableStateOf<LocalLibrary.Series?>(null)
     // A series of several volumes, before one is picked: its volumes are listed.

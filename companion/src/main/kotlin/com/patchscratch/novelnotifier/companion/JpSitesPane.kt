@@ -369,10 +369,11 @@ private fun JpSiteScaffold(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = { drawerScope.launch { drawerState.open() } },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) { Text("☰") }
+                    androidx.compose.material3.IconButton(
+                        onClick = { drawerScope.launch { drawerState.open() } }
+                    ) {
+                        Text("☰", style = MaterialTheme.typography.titleLarge)
+                    }
                     Text(siteTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     Spacer(Modifier.width(4.dp))
                     OutlinedButton(onClick = { onTab(0) }, enabled = tab != 0) { Text("Library") }
