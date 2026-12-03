@@ -45,9 +45,14 @@ fun DesktopSettingsDialog(
     var syosetuLoggedIn by remember { mutableStateOf(prefs.getBoolean("syosetu_logged_in", false)) }
     var kakuyomuLoggedIn by remember { mutableStateOf(prefs.getBoolean("kakuyomu_logged_in", false)) }
     var alpLoggedIn by remember { mutableStateOf(prefs.getBoolean("alphapolis_logged_in", false)) }
-    var xlateUrl by remember { mutableStateOf(prefs.getString("xlate_url", "https://api.openai.com/v1").orEmpty()) }
+    var xlateUrl by remember { mutableStateOf(prefs.getString("xlate_url", "https://openrouter.ai/api/v1").orEmpty()) }
     var xlateKey by remember { mutableStateOf(prefs.getString("xlate_key", "").orEmpty()) }
     var xlateModel by remember { mutableStateOf(prefs.getString("xlate_model", "gpt-4o-mini").orEmpty()) }
+    var xlateCoverModel by remember {
+        mutableStateOf(
+            prefs.getString("xlate_cover_model", com.patchscratch.novelnotifier.CoverGenClient.DEFAULT_MODEL).orEmpty()
+        )
+    }
     val libDir = state.config.libraryFolder.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
     var trashInfo by remember(libDir) { mutableStateOf(libDir?.let { state.local.trashSummary(it) } ?: (0 to 0L)) }
     var confirmEmptyTrash by remember { mutableStateOf(false) }
@@ -158,7 +163,7 @@ fun DesktopSettingsDialog(
 
                 HorizontalDivider()
 
-                Text("AI Translation (JP sites)", style = MaterialTheme.typography.titleSmall)
+                Text("AI (Translation & Covers)", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     value = xlateUrl,
                     onValueChange = { xlateUrl = it; prefs.edit { putString("xlate_url", it.trim()) } },
@@ -177,7 +182,14 @@ fun DesktopSettingsDialog(
                 OutlinedTextField(
                     value = xlateModel,
                     onValueChange = { xlateModel = it; prefs.edit { putString("xlate_model", it.trim()) } },
-                    label = { Text("Model") },
+                    label = { Text("Translation model") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = xlateCoverModel,
+                    onValueChange = { xlateCoverModel = it; prefs.edit { putString("xlate_cover_model", it.trim()) } },
+                    label = { Text("Cover generation model") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

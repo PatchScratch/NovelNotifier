@@ -1618,6 +1618,19 @@ fun App(state: AppState) {
             LocalListState provides holders.list,
             LocalNovelDetailState provides holders.detail,
             LocalSearchState provides holders.search,
+            com.patchscratch.novelnotifier.LocalSeriesHost provides remember {
+                object : com.patchscratch.novelnotifier.SeriesHost {
+                    @Composable
+                    override fun CoverArt(
+                        seriesUrl: String,
+                        title: String,
+                        author: String,
+                        genre: String,
+                        synopsis: String,
+                        onGenerated: () -> Unit
+                    ) = DesktopGenerateCoverButton(seriesUrl, title, author, genre, synopsis, onGenerated)
+                }
+            },
             LocalBackDispatcher provides state.back
         ) {
             // A verification launch only: the painted page under a bar of the app's own.
