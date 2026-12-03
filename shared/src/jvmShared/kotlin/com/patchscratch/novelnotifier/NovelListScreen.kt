@@ -115,7 +115,8 @@ fun NovelListScreen(
     pauseLocalCovers: Boolean = false,
     // Drawer's always-reachable update check (manual — bypasses the
     // once-a-day throttle).
-    onCheckUpdate: () -> Unit = {}
+    onCheckUpdate: () -> Unit = {},
+    showCheckUpdate: Boolean = true
 ) {
     val prefs = LocalPrefs.current
     val files = LocalFiles.current
@@ -294,14 +295,16 @@ fun NovelListScreen(
                         onOpenSettings()
                     }
                 )
-                NavigationDrawerItem(
-                    label = { Text(t("Check for app updates", "アプリのアップデートを確認")) },
-                    selected = false,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        onCheckUpdate()
-                    }
-                )
+                if (showCheckUpdate) {
+                    NavigationDrawerItem(
+                        label = { Text(t("Check for app updates", "アプリのアップデートを確認")) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            onCheckUpdate()
+                        }
+                    )
+                }
             }
         }
     ) {

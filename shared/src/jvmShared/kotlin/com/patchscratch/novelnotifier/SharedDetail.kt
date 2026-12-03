@@ -281,17 +281,21 @@ fun SeriesDetailScreen(state: SeriesDetailState) {
                     .navigationBarsPadding()
             ) {
                 // ---- header: cover · title(+EN) · author(+EN) · rating · badge ----
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    CoverThumb(
-                        url = state.coverUrl,
-                        seriesUrl = state.coverSeriesUrl,
-                        fullscreen = true,
-                        modifier = Modifier.width(84.dp).height(112.dp)
-                    )
-                    Column(modifier = Modifier.padding(start = 12.dp)) {
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val wide = maxWidth >= 700.dp
+                    val coverW = if (wide) 120.dp else 84.dp
+                    val coverH = if (wide) 160.dp else 112.dp
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        CoverThumb(
+                            url = state.coverUrl,
+                            seriesUrl = state.coverSeriesUrl,
+                            fullscreen = true,
+                            modifier = Modifier.width(coverW).height(coverH)
+                        )
+                        Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(state.title, style = MaterialTheme.typography.titleMedium)
                         // JP titles/synopses get the dimmed machine line for
                         // free; NU (English-native) keeps it off by default.
@@ -336,9 +340,10 @@ fun SeriesDetailScreen(state: SeriesDetailState) {
                         }
                         state.headerExtra()
                     }
+                    }
                 }
                 state.belowHeader()
-                TabRow(selectedTabIndex = tab) {
+                TabRow(selectedTabIndex = tab, modifier = Modifier.fillMaxWidth()) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(t("INFO", "情報")) })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(t("RELEASES", "各話")) })
                 }

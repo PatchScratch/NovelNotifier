@@ -165,7 +165,8 @@ fun NuPane(state: AppState) {
                     prefs.edit { putStringSet("hidden_lists", next) }
                 },
                 localLibraries = listOf(THIS_COMPUTER.removePrefix("local:") to "This computer"),
-                onNewLibrary = null
+                onNewLibrary = null,
+                showCheckUpdate = false
             )
 
             is Route.NuDetail -> {
