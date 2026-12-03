@@ -634,6 +634,7 @@ fun SyosetuDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
             )
 
             detailNcode != null -> SyosetuDesktopDetail(
+                state = state,
                 ncode = detailNcode!!,
                 fallbackTitle = detailTitle,
                 bookmark = bookmarks.firstOrNull { it.ncode.equals(detailNcode, ignoreCase = true) },
@@ -783,6 +784,7 @@ fun SyosetuDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
 /** Syosetu series detail hosted through the shared [SeriesDetailScreen]. */
 @Composable
 private fun SyosetuDesktopDetail(
+    state: AppState,
     ncode: String,
     fallbackTitle: String,
     bookmark: SyosetuBookmark?,
@@ -798,6 +800,7 @@ private fun SyosetuDesktopDetail(
     var status by remember(ncode) { mutableStateOf("") }
     var translateMeta by remember(ncode) { mutableStateOf(true) }
     var coverRev by remember(ncode) { mutableIntStateOf(0) }
+    var showLocks by remember(ncode) { mutableStateOf(false) }
 
     fun load(force: Boolean) {
         loading = true
@@ -907,17 +910,23 @@ private fun SyosetuDesktopDetail(
             onRefresh = { load(force = true) },
             loading = loading,
             infoExtra = {
-                DesktopGenerateCoverButton(
-                    seriesUrl = seriesUrl,
-                    title = novel?.title?.ifBlank { fallbackTitle } ?: fallbackTitle,
-                    author = novel?.writer.orEmpty(),
-                    genre = "",
-                    synopsis = novel?.story.orEmpty(),
-                    onGenerated = { coverRev++ }
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopGenerateCoverButton(
+                        seriesUrl = seriesUrl,
+                        title = novel?.title?.ifBlank { fallbackTitle } ?: fallbackTitle,
+                        author = novel?.writer.orEmpty(),
+                        genre = "",
+                        synopsis = novel?.story.orEmpty(),
+                        onGenerated = { coverRev++ }
+                    )
+                    OutlinedButton(onClick = { showLocks = true }) { Text("Translation files…") }
+                }
             }
         )
     )
+    }
+    if (showLocks) {
+        JpLockFilesDialog(state, seriesUrl, novel?.title?.ifBlank { fallbackTitle } ?: fallbackTitle) { showLocks = false }
     }
 }
 
@@ -1034,6 +1043,7 @@ fun KakuyomuDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
             )
 
             detailWork != null -> KakuyomuDesktopDetail(
+                state = state,
                 work = bookmarks.firstOrNull { it.id == detailWork!!.id } ?: detailWork!!,
                 isFollowed = bookmarks.any { it.id == detailWork!!.id },
                 onToggleFollow = { w, follow ->
@@ -1160,6 +1170,7 @@ fun KakuyomuDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
 /** Kakuyomu series detail hosted through the shared [SeriesDetailScreen]. */
 @Composable
 private fun KakuyomuDesktopDetail(
+    state: AppState,
     work: KakuyomuWork,
     isFollowed: Boolean,
     onToggleFollow: (KakuyomuWork, Boolean) -> Unit,
@@ -1173,6 +1184,7 @@ private fun KakuyomuDesktopDetail(
     var loading by remember(work.id) { mutableStateOf(true) }
     var translateMeta by remember(work.id) { mutableStateOf(true) }
     var coverRev by remember(work.id) { mutableIntStateOf(0) }
+    var showLocks by remember(work.id) { mutableStateOf(false) }
 
     fun load(force: Boolean) {
         loading = true
@@ -1250,17 +1262,23 @@ private fun KakuyomuDesktopDetail(
             onRefresh = { load(force = true) },
             loading = loading,
             infoExtra = {
-                DesktopGenerateCoverButton(
-                    seriesUrl = seriesUrl,
-                    title = w.title,
-                    author = w.author,
-                    genre = w.genre,
-                    synopsis = w.introduction.ifBlank { w.catchphrase },
-                    onGenerated = { coverRev++ }
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopGenerateCoverButton(
+                        seriesUrl = seriesUrl,
+                        title = w.title,
+                        author = w.author,
+                        genre = w.genre,
+                        synopsis = w.introduction.ifBlank { w.catchphrase },
+                        onGenerated = { coverRev++ }
+                    )
+                    OutlinedButton(onClick = { showLocks = true }) { Text("Translation files…") }
+                }
             }
         )
     )
+    }
+    if (showLocks) {
+        JpLockFilesDialog(state, seriesUrl, w.title) { showLocks = false }
     }
 }
 
@@ -1437,6 +1455,7 @@ fun AlphaPolisDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
             )
 
             detailWork != null -> AlphaPolisDesktopDetail(
+                state = state,
                 work = bookmarks.firstOrNull { it.first.id == detailWork!!.id }?.first ?: detailWork!!,
                 readPos = bookmarks.firstOrNull { it.first.id == detailWork!!.id }?.second ?: 0,
                 isFavorite = bookmarks.any { it.first.id == detailWork!!.id },
@@ -1559,6 +1578,7 @@ fun AlphaPolisDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
 /** AlphaPolis series detail hosted through the shared [SeriesDetailScreen]. */
 @Composable
 private fun AlphaPolisDesktopDetail(
+    state: AppState,
     work: AlpWork,
     readPos: Int,
     isFavorite: Boolean,
@@ -1572,6 +1592,7 @@ private fun AlphaPolisDesktopDetail(
     var loading by remember(work.id) { mutableStateOf(true) }
     var translateMeta by remember(work.id) { mutableStateOf(true) }
     var coverRev by remember(work.id) { mutableIntStateOf(0) }
+    var showLocks by remember(work.id) { mutableStateOf(false) }
 
     fun load() {
         loading = true
@@ -1646,16 +1667,22 @@ private fun AlphaPolisDesktopDetail(
             onRefresh = { load() },
             loading = loading,
             infoExtra = {
-                DesktopGenerateCoverButton(
-                    seriesUrl = w.url,
-                    title = w.title,
-                    author = w.author,
-                    genre = w.genre,
-                    synopsis = w.introduction,
-                    onGenerated = { coverRev++ }
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopGenerateCoverButton(
+                        seriesUrl = w.url,
+                        title = w.title,
+                        author = w.author,
+                        genre = w.genre,
+                        synopsis = w.introduction,
+                        onGenerated = { coverRev++ }
+                    )
+                    OutlinedButton(onClick = { showLocks = true }) { Text("Translation files…") }
+                }
             }
         )
     )
+    }
+    if (showLocks) {
+        JpLockFilesDialog(state, w.url, w.title) { showLocks = false }
     }
 }

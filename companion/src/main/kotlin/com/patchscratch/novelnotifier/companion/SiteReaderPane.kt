@@ -214,12 +214,20 @@ fun SiteReaderPane(
                             translating = true
                             translateError = null
                             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                val xlateRoot = java.io.File(files, "xlate")
+                                fun layerText(name: String): String = listOf("", target.seriesUrl)
+                                    .map { com.patchscratch.novelnotifier.LockFiles.read(com.patchscratch.novelnotifier.LockFiles.layerDir(xlateRoot, it).resolve(name)).trim() }
+                                    .filter { it.isNotBlank() }
+                                    .joinToString("\n\n")
                                 val res = runCatching {
                                     com.patchscratch.novelnotifier.TranslationClient.translate(
                                         endpointBase = apiUrl,
                                         apiKey = apiKey,
                                         model = model,
-                                        paragraphs = activeExtract.paragraphs
+                                        paragraphs = activeExtract.paragraphs,
+                                        glossary = layerText(com.patchscratch.novelnotifier.LockFiles.GLOSSARY),
+                                        customPrompt = layerText(com.patchscratch.novelnotifier.LockFiles.PROMPT),
+                                        voices = layerText(com.patchscratch.novelnotifier.LockFiles.VOICES)
                                     )
                                 }.getOrNull()
                                 if (res != null) {
