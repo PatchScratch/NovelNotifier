@@ -730,32 +730,7 @@ fun LocalLibraryPane(state: AppState) {
         }
     }
     }
-    if (showSettings) {
-        AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("Settings") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Devices & Pairing", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        if (state.api != null) "Connected to ${state.status?.device?.ifBlank { null } ?: "paired device"}."
-                        else "Pair a phone or tablet over Wi-Fi to sync your library, covers, and translations.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            showSettings = false
-                            state.localView = false
-                            state.nuView = false
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (state.api != null) "Manage paired devices…" else "Pair a phone…") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Close") } }
-        )
-    }
+    if (showSettings) DesktopSettingsDialog(state) { showSettings = false }
     if (state.localLocksOpen) LocalLockFilesEditor(state)
     state.localCompare?.let { LocalCompareDialog(state) }
     state.localEditing?.let { CorrectTranslationDialog(state, it) }

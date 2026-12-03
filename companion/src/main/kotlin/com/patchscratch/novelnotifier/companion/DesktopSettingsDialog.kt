@@ -1,0 +1,153 @@
+package com.patchscratch.novelnotifier.companion
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.patchscratch.novelnotifier.LocalPrefs
+import com.patchscratch.novelnotifier.SiteCookies
+
+/**
+ * Unified desktop Settings dialog reachable from This computer's library and
+ * the Japanese site drawers: Appearance (Theme + UI Scale), Devices & Pairing,
+ * and Site sessions (Novel Updates, Syosetu, Kakuyomu, AlphaPolis).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DesktopSettingsDialog(
+    state: AppState,
+    onDismiss: () -> Unit
+) {
+    val prefs = LocalPrefs.current
+    var syosetuLoggedIn by remember { mutableStateOf(prefs.getBoolean("syosetu_logged_in", false)) }
+    var kakuyomuLoggedIn by remember { mutableStateOf(prefs.getBoolean("kakuyomu_logged_in", false)) }
+    var alpLoggedIn by remember { mutableStateOf(prefs.getBoolean("alphapolis_logged_in", false)) }
+
+    val themeOptions = listOf(
+        "system" to "System",
+        "light" to "Light",
+        "dark" to "Dark",
+        "amoled" to "AMOLED"
+    )
+    val scaleOptions = listOf(
+        0.0 to "Auto",
+        1.0 to "100%",
+        1.25 to "125%",
+        1.5 to "150%",
+        1.75 to "175%",
+        2.0 to "200%"
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Settings") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.widthIn(min = 420.dp).verticalScroll(rememberScrollState())
+            ) {
+                Text("Appearance", style = MaterialTheme.typography.titleSmall)
+                Text("Theme", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    themeOptions.forEach { (key, label) ->
+                        OutlinedButton(
+                            onClick = { state.updateConfig { it.copy(themeMode = key) } },
+                            enabled = state.config.themeMode != key
+                        ) { Text(label) }
+                    }
+                }
+                Text("UI scale", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    scaleOptions.forEach { (pct, label) ->
+                        OutlinedButton(
+                            onClick = { state.updateConfig { it.copy(uiScale = pct) } },
+                            enabled = state.config.uiScale != pct
+                        ) { Text(label) }
+                    }
+                }
+
+                HorizontalDivider()
+
+                Text("Devices & Pairing", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (state.api != null) "Connected to ${state.status?.device?.ifBlank { null } ?: "paired device"}."
+                    else "Pair a phone or tablet over Wi-Fi to sync your library, covers, and translations.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        state.localView = false
+                        state.nuView = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (state.api != null) "Manage paired devices…" else "Pair a phone…") }
+
+                HorizontalDivider()
+
+                Text("Site sessions", style = MaterialTheme.typography.titleSmall)
+                SiteSessionRow("Syosetu", syosetuLoggedIn) {
+                    SiteCookies.clear("https://syosetu.com/")
+                    prefs.edit { putBoolean("syosetu_logged_in", false) }
+                    syosetuLoggedIn = false
+                }
+                SiteSessionRow("Kakuyomu", kakuyomuLoggedIn) {
+                    SiteCookies.clear("https://kakuyomu.jp/")
+                    prefs.edit { putBoolean("kakuyomu_logged_in", false) }
+                    kakuyomuLoggedIn = false
+                }
+                SiteSessionRow("AlphaPolis", alpLoggedIn) {
+                    SiteCookies.clear("https://www.alphapolis.co.jp/")
+                    prefs.edit { putBoolean("alphapolis_logged_in", false) }
+                    alpLoggedIn = false
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
+private fun SiteSessionRow(name: String, signedIn: Boolean, onSignOut: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(
+            if (signedIn) "Signed in" else "Signed out",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (signedIn) {
+            OutlinedButton(onClick = onSignOut) { Text("Sign out") }
+        }
+    }
+}

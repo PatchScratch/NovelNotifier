@@ -294,6 +294,7 @@ private fun JpSiteScaffold(
 ) {
     val drawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    var showSettings by remember { mutableStateOf(false) }
 
     androidx.compose.material3.ModalNavigationDrawer(
         drawerState = drawerState,
@@ -341,6 +342,13 @@ private fun JpSiteScaffold(
                         }
                     }
                     HorizontalDivider()
+                    OutlinedButton(
+                        onClick = {
+                            drawerScope.launch { drawerState.close() }
+                            showSettings = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Settings") }
                     if (loggedIn) {
                         OutlinedButton(
                             onClick = {
@@ -403,6 +411,7 @@ private fun JpSiteScaffold(
             content()
         }
     }
+    if (showSettings) DesktopSettingsDialog(state) { showSettings = false }
 }
 
 /**
