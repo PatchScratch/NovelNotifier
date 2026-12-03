@@ -1,29 +1,29 @@
 # NovelNotifier Roadmap
 
-Status: **v3.3 released (2026-11-30)**. This page says where the project stands and what comes next. What each release added is in the [release notes](https://github.com/PatchScratch/NovelNotifier/releases); what the app does today is in the [user guide](docs/USERGUIDE.md).
+Status: **v3.4 released (2026-12-03)** · **Desktop Companion 0.3.0 (pre-release)**. This page says where the project stands and what comes next. What each release added is in the [release notes](https://github.com/PatchScratch/NovelNotifier/releases); what the app does today is in the [user guide](docs/USERGUIDE.md).
 
 ## Where it stands
 
-- **Novel Updates** — reading lists, series pages, the read marker and list changes written back the way the website does them, search and rankings, chapter alerts through your personal feed, cross-device read positions, and the app updating itself from GitHub Releases.
+- **Novel Updates** — reading lists, series pages, the read marker and list changes written back the way the website does them, search and rankings (with Scribble Hub series filtered out), chapter alerts through your personal feed, cross-device read positions, LAN NU data sync (phone ↔ desktop and Android ↔ Android), and the app updating itself from GitHub Releases.
 - **Japanese sites** — Syosetu, Kakuyomu and AlphaPolis, each a workspace with the same layout and the same series-page template as NU; logins, site bookmarks and follows, update notifications on Syosetu and Kakuyomu.
 - **Reading** — an extracted-text view with a full-page fallback, offline chapters kept as standard ePubs, a bulk download that resolves chapters through each host's own table of contents so Novel Updates is left alone, and read aloud through three engines.
-- **Translation with your own key** — paragraph under paragraph, corrections that survive re-translating, per-series prompt, glossary and voices files, and machine-translated browsing of the Japanese sites.
+- **Translation & AI covers with your own key** — paragraph under paragraph, corrections that survive re-translating, per-series prompt, glossary and voices files, machine-translated browsing of the Japanese sites, and AI cover generation on both Android and Desktop.
 - **Your own ePub library** — several libraries, import or link, automatic series grouping, shelves (some hidden behind a fingerprint), storage locations and trash-first deleting.
-- **Desktop companion (pre-release)** — drives the phone's library over the home network.
+- **Desktop companion (0.3.0 pre-release)** — standalone desktop app + phone remote over LAN (QR pairing, multi-device), opening directly on **This computer's library** (shelves, four sort modes, series merge, trash-first delete, scroll reader, lock-file editor & compare-and-merge) with all four sites (**Novel Updates**, **Syosetu**, **Kakuyomu**, **AlphaPolis**), site reader with offline chapter caching, AI translation & metadata translation, AI cover generation, and unified **Settings** (Appearance, Devices & Pairing, Site sessions, AI, Trash).
 
 ## What's next
 
 ### One codebase for Android, Linux and Windows
 
-Done on the desktop (companion 0.2.0, Linux AppImage): a library of its own — a folder of ePubs read as series → volumes → chapters in a scroll reader, with shelves, search and multi-select; the same prompt / glossary / voices editor the phone has, with a screen to compare and merge the conflict copies a sync keeps; the correction dialog over a chapter's translation; **Sync now**, the other end of the phone's two-way sync; and the embedded browser behind the same interface and queue rules as the phone, downloaded on the first start and told as it happens. The parsing, Cloudflare handling, ePub serving, translation and sync logic live in a `shared/` module that both platforms compile.
+Done on the desktop (companion 0.3.0, Linux AppImage):
+- **This computer's library** — shelves, four sort modes, series merge, trash-first delete (with Empty Trash in Settings), scroll reader, correction dialog over chapter translations, per-series prompt / glossary / voices editor, and conflict compare-and-merge.
+- **All four web-novel sites** — Novel Updates, Syosetu, Kakuyomu, and AlphaPolis in one hamburger drawer switcher, with Grid/Detailed/List views, shared series detail pages, site reader (`SiteChapterExtractor` + `SiteReaderPane`) with automatic offline chapter caching, AI chapter + metadata translation, per-series translation lock files, and AI cover generation.
+- **LAN sync & QR pairing** — QR pairing with multiple phones/desktops, two-way translation/lock-file sync, and NU + JP cover/series data sync from Android devices.
 
-Still to build on the desktop, in order:
+Still to build on the desktop:
 
-1. **The sites** — Novel Updates first, then the Japanese sites, through the shared series-page template and the hidden browser. **Under way (after 0.2.0):** the NU screens are shared source now — the home list, the series page and its template, search, discover, the Lists window and the three web pages compile for the phone and the desktop from one file each, with the phone's behaviour unchanged and gated — and the desktop's NU pane ran for the first time on 2026-12-01: as far as Cloudflare's check. A phone's identity was tried there for a day and taken out again: the check looped on it, and the engine's own identity is the one that got through (on a fresh profile, with the box ticked by hand). Signed in, the site's desktop pages read through the same scrapers as the phone's — the home list, a series page, search, discover, the Lists window and the site's own list editor — with no variant for the desktop; nothing was written in that check.
-2. **A page on screen** — the login screens need a visible browser, painted by the app so menus can overlay it. **Checked on a desktop (2026-12-01)** on a local test page and on Novel Updates' own login page: clicks, typing, pasting and the wheel reach the page, and the app's menu draws over it. Its viewport emulation (150% and 200%) worked on the test page but is off for now — Cloudflare's check looped on everything emulated — so a page on screen reads at 100% under a larger UI.
-3. **The Windows installer** — the Linux build cross-packages a Windows zip; a real installer wants a Windows machine.
-
-Later, each with its own plan: a paged reader that reuses Readium's JavaScript and CSS inside the embedded browser, the sync engine with tray notifications and speech, the fingerprint-gated hidden content, and a self-updater.
+1. **The Windows installer** — the Linux build cross-packages a Windows zip; a real installer wants a Windows machine.
+2. **Later, each with its own plan:** a paged reader that reuses Readium's JavaScript and CSS inside the embedded browser, the background sync engine with tray notifications and speech, hidden content gating, and a desktop self-updater.
 
 ### On Android
 
