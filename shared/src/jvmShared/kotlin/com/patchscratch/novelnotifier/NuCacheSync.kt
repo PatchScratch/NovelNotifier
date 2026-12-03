@@ -99,6 +99,9 @@ object NuCacheSync {
         coverIndexes[root]?.let { (at, index) -> if (now - at < COVER_INDEX_MS) return index }
         val index = ConcurrentHashMap<String, File>()
         CoverFiles.dir(files).listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            val ext = file.extension.lowercase()
+            if (ext !in setOf("jpg", "jpeg", "png", "webp", "gif")) return@forEach
             val key = file.name.substringBeforeLast('.')
             if (isSeriesKey(key)) index.putIfAbsent(key, file)
         }
@@ -460,6 +463,7 @@ object NuCacheSync {
             tmp.writeBytes(bytes)
             TranslationEdits.moveReplacing(tmp, file)
             coverIndex(files)[key] = file
+            CoverFiles.invalidate()
             true
         } catch (err: Exception) {
             DebugLog.log("NU-SYNC", "could not store cover $key", err)
