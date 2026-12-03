@@ -370,18 +370,47 @@ private fun typedText(event: KeyEvent, code: Int): String? {
     return if (point >= 0x20 && point != 0x7F && point != 0xFFFF) String(Character.toChars(point)) else null
 }
 
-/** Windows' virtual-key code for an AWT one: the same, but Enter and Delete. */
+/**
+ * Windows virtual-key code for an AWT key code.
+ *
+ * AWT uses ASCII codes for punctuation (e.g. `VK_PERIOD` = 46, `VK_MINUS` = 45,
+ * `VK_COMMA` = 44, `VK_OPEN_BRACKET` = 91) which collide with Windows control
+ * keys (`46` = Delete, `45` = Insert, `44` = PrintScreen, `91` = MetaLeft) and
+ * cause Chromium to swallow or misinterpret punctuation in `<input>` fields.
+ */
 private fun windowsVk(code: Int): Int = when (code) {
     VK_ENTER -> 13
     VK_DELETE -> 46
     VK_WINDOWS -> 91
+    java.awt.event.KeyEvent.VK_SEMICOLON -> 186
+    java.awt.event.KeyEvent.VK_EQUALS -> 187
+    java.awt.event.KeyEvent.VK_COMMA -> 188
+    java.awt.event.KeyEvent.VK_MINUS -> 189
+    java.awt.event.KeyEvent.VK_PERIOD -> 190
+    java.awt.event.KeyEvent.VK_SLASH -> 191
+    java.awt.event.KeyEvent.VK_BACK_QUOTE -> 192
+    java.awt.event.KeyEvent.VK_OPEN_BRACKET -> 219
+    java.awt.event.KeyEvent.VK_BACK_SLASH -> 220
+    java.awt.event.KeyEvent.VK_CLOSE_BRACKET -> 221
+    java.awt.event.KeyEvent.VK_QUOTE -> 222
     else -> code
 }
 
-/** The DOM `code` of a letter or a digit; the named keys come from [domKey]. */
+/** The DOM `code` of a letter, digit, or punctuation key; named keys come from [domKey]. */
 private fun domCode(code: Int): String = when (code) {
     in java.awt.event.KeyEvent.VK_A..java.awt.event.KeyEvent.VK_Z -> "Key${('A' + (code - java.awt.event.KeyEvent.VK_A))}"
     in java.awt.event.KeyEvent.VK_0..java.awt.event.KeyEvent.VK_9 -> "Digit${code - java.awt.event.KeyEvent.VK_0}"
+    java.awt.event.KeyEvent.VK_PERIOD -> "Period"
+    java.awt.event.KeyEvent.VK_COMMA -> "Comma"
+    java.awt.event.KeyEvent.VK_MINUS -> "Minus"
+    java.awt.event.KeyEvent.VK_EQUALS -> "Equal"
+    java.awt.event.KeyEvent.VK_SLASH -> "Slash"
+    java.awt.event.KeyEvent.VK_SEMICOLON -> "Semicolon"
+    java.awt.event.KeyEvent.VK_QUOTE -> "Quote"
+    java.awt.event.KeyEvent.VK_BACK_QUOTE -> "Backquote"
+    java.awt.event.KeyEvent.VK_OPEN_BRACKET -> "BracketLeft"
+    java.awt.event.KeyEvent.VK_BACK_SLASH -> "Backslash"
+    java.awt.event.KeyEvent.VK_CLOSE_BRACKET -> "BracketRight"
     else -> "Unidentified"
 }
 
