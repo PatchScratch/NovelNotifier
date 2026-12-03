@@ -376,13 +376,71 @@ private fun ShelfMenu(state: AppState, series: LocalLibrary.Series) {
 @Composable
 fun LocalLibraryPane(state: AppState) {
     LaunchedEffect(state.config.libraryFolder) { scanLocalLibrary(state, openFirst = true) }
+    val drawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
+    val switchSite: (String) -> Unit = { id ->
+        drawerScope.launch { drawerState.close() }
+        if (id == "local:this-computer") {
+            state.nuView = false
+            state.localView = true
+        } else {
+            state.activeSite = id
+            state.nuView = true
+            state.localView = false
+        }
+    }
 
+    androidx.compose.material3.ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            androidx.compose.material3.ModalDrawerSheet {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("NovelNotifier", style = MaterialTheme.typography.titleMedium)
+                    com.patchscratch.novelnotifier.SiteSwitcherChips(
+                        activeSite = "local:this-computer",
+                        onSwitchSite = switchSite,
+                        localLibraries = listOf("this-computer" to "This computer"),
+                        onNewLibrary = null
+                    )
+                    HorizontalDivider()
+                    OutlinedButton(
+                        onClick = {
+                            drawerScope.launch { drawerState.close() }
+                            chooseLocalFolder(state)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Choose folder…") }
+                    OutlinedButton(
+                        onClick = {
+                            drawerScope.launch { drawerState.close() }
+                            scanLocalLibrary(state)
+                        },
+                        enabled = state.config.libraryFolder.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Rescan library") }
+                    OutlinedButton(
+                        onClick = {
+                            drawerScope.launch { drawerState.close() }
+                            state.localLocksFor = state.localSeriesPicked
+                            state.localLocksOpen = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Translation files…") }
+                }
+            }
+        }
+    ) {
     Column(Modifier.fillMaxSize()) {
         Surface(tonalElevation = 3.dp) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
+                OutlinedButton(
+                    onClick = { drawerScope.launch { drawerState.open() } },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) { Text("☰") }
+                Spacer(Modifier.width(8.dp))
                 Text("This computer's library", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 if (state.busy) {
                     Spacer(Modifier.width(8.dp))
@@ -403,8 +461,24 @@ fun LocalLibraryPane(state: AppState) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(0.65f)
                 )
-                // Novel Updates lives beside the library (Batch 7f).
-                OutlinedButton(onClick = { state.nuView = true }) { Text("Novel Updates") }
+                // Site switcher dropdown: switch directly between This computer, NU, Syosetu, Kakuyomu, and AlphaPolis.
+                Box(Modifier.width(210.dp)) {
+                    com.patchscratch.novelnotifier.SiteSwitcherChips(
+                        activeSite = "local:this-computer",
+                        onSwitchSite = { id ->
+                            if (id == "local:this-computer") {
+                                state.nuView = false
+                                state.localView = true
+                            } else {
+                                state.activeSite = id
+                                state.nuView = true
+                                state.localView = false
+                            }
+                        },
+                        localLibraries = listOf("this-computer" to "This computer"),
+                        onNewLibrary = null
+                    )
+                }
                 Spacer(Modifier.width(6.dp))
                 // Translations meet the phone's only when asked for (Wayne's default: a manual "Sync now").
                 if (state.api != null) {
@@ -644,6 +718,7 @@ fun LocalLibraryPane(state: AppState) {
                 }
             }
         }
+    }
     }
     if (state.localLocksOpen) LocalLockFilesEditor(state)
     state.localCompare?.let { LocalCompareDialog(state) }

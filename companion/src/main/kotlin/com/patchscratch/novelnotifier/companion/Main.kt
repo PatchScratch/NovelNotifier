@@ -185,6 +185,8 @@ class AppState {
     // A verification launch can start in a view of its own (-Dnovelnotifier.startView=library|nu),
     // which never shows the connect screen and its token.
     var nuView by mutableStateOf(System.getProperty("novelnotifier.startView") == "nu")
+    /** Active web-site workspace when [nuView] is true: `"nu"`, `"syosetu"`, `"kakuyomu"`, or `"alphapolis"`. */
+    var activeSite by mutableStateOf("nu")
     val desktopHome = File(System.getProperty("user.home"), ".novelnotifier-desktop")
     val nuPrefs: KeyValueStore by lazy { JsonPrefs(File(desktopHome, "prefs.json")) }
     // Rebuilt after a sync with the phone, so the screens read what was taken.
