@@ -93,15 +93,15 @@ fun NuPane(state: AppState) {
         }
     }
     if (state.activeSite == "syosetu") {
-        SyosetuDesktopPane(onSwitchSite = switchSite)
+        SyosetuDesktopPane(state = state, onSwitchSite = switchSite)
         return
     }
     if (state.activeSite == "kakuyomu") {
-        KakuyomuDesktopPane(onSwitchSite = switchSite)
+        KakuyomuDesktopPane(state = state, onSwitchSite = switchSite)
         return
     }
     if (state.activeSite == "alphapolis") {
-        AlphaPolisDesktopPane(onSwitchSite = switchSite)
+        AlphaPolisDesktopPane(state = state, onSwitchSite = switchSite)
         return
     }
     val router = remember { Router() }

@@ -269,14 +269,17 @@ private fun JpSeriesCollection(
 }
 
 /**
- * Shared top bar for the three Japanese site workspaces on Desktop.
- * Uses [SiteSwitcherChips] to jump between Novel Updates, Syosetu, Kakuyomu,
- * AlphaPolis, and This computer's local library, plus Library/Discover tabs,
- * Grid/Detailed/List view switcher, and Sign in / Sync actions.
+ * Shared scaffold for the three Japanese site workspaces on Desktop, matching
+ * Novel Updates and This computer's library: a `☰` hamburger navigation drawer
+ * containing [SiteSwitcherChips], Library/Discover navigation, and phone cover
+ * sync, paired with a clean top bar (hamburger, title, Grid/Detailed/List view
+ * buttons, and Sync).
  */
 @Composable
-private fun JpSiteTopBar(
+private fun JpSiteScaffold(
+    state: AppState,
     activeSite: String,
+    siteTitle: String,
     tab: Int,
     onTab: (Int) -> Unit,
     viewMode: JpViewMode,
@@ -286,37 +289,117 @@ private fun JpSiteTopBar(
     onSync: () -> Unit,
     onLogin: () -> Unit,
     onLogout: () -> Unit,
-    onSwitchSite: (String) -> Unit
+    onSwitchSite: (String) -> Unit,
+    content: @Composable () -> Unit
 ) {
-    Surface(tonalElevation = 3.dp) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Box(Modifier.width(240.dp)) {
-                SiteSwitcherChips(
-                    activeSite = activeSite,
-                    onSwitchSite = onSwitchSite,
-                    localLibraries = listOf(LOCAL_THIS_COMPUTER_ID to "This computer"),
-                    onNewLibrary = null
-                )
-            }
-            OutlinedButton(onClick = { onTab(0) }, enabled = tab != 0) { Text("Library") }
-            OutlinedButton(onClick = { onTab(1) }, enabled = tab != 1) { Text("Discover") }
-            Spacer(Modifier.width(4.dp))
-            JpViewMode.entries.forEach { m ->
-                OutlinedButton(onClick = { onViewMode(m) }, enabled = viewMode != m) { Text(m.label) }
-            }
-            Spacer(Modifier.weight(1f))
-            if (loggedIn) {
-                OutlinedButton(onClick = onSync, enabled = !syncing) {
-                    Text(if (syncing) "Syncing…" else "Sync")
+    val drawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
+
+    androidx.compose.material3.ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            androidx.compose.material3.ModalDrawerSheet {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("NovelNotifier", style = MaterialTheme.typography.titleMedium)
+                    SiteSwitcherChips(
+                        activeSite = activeSite,
+                        onSwitchSite = { id ->
+                            drawerScope.launch { drawerState.close() }
+                            onSwitchSite(id)
+                        },
+                        localLibraries = listOf(LOCAL_THIS_COMPUTER_ID to "This computer"),
+                        onNewLibrary = null
+                    )
+                    HorizontalDivider()
+                    OutlinedButton(
+                        onClick = {
+                            drawerScope.launch { drawerState.close() }
+                            onTab(0)
+                        },
+                        enabled = tab != 0,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Library") }
+                    OutlinedButton(
+                        onClick = {
+                            drawerScope.launch { drawerState.close() }
+                            onTab(1)
+                        },
+                        enabled = tab != 1,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Discover") }
+                    if (state.api != null) {
+                        HorizontalDivider()
+                        OutlinedButton(
+                            onClick = {
+                                drawerScope.launch { drawerState.close() }
+                                syncNuNow(state, onConnect = false)
+                            },
+                            enabled = state.nuSyncState !is NuSyncUi.Running,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (state.nuSyncState is NuSyncUi.Running) "Syncing covers…" else "Sync covers from phone")
+                        }
+                    }
+                    HorizontalDivider()
+                    if (loggedIn) {
+                        OutlinedButton(
+                            onClick = {
+                                drawerScope.launch { drawerState.close() }
+                                onLogout()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Sign out") }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                drawerScope.launch { drawerState.close() }
+                                onLogin()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Sign in") }
+                    }
                 }
-                OutlinedButton(onClick = onLogout) { Text("Sign out") }
-            } else {
-                OutlinedButton(onClick = onLogin) { Text("Sign in") }
             }
+        }
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Surface(tonalElevation = 3.dp) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { drawerScope.launch { drawerState.open() } },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) { Text("☰") }
+                    Text(siteTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Spacer(Modifier.width(4.dp))
+                    OutlinedButton(onClick = { onTab(0) }, enabled = tab != 0) { Text("Library") }
+                    OutlinedButton(onClick = { onTab(1) }, enabled = tab != 1) { Text("Discover") }
+                    Spacer(Modifier.width(4.dp))
+                    JpViewMode.entries.forEach { m ->
+                        OutlinedButton(onClick = { onViewMode(m) }, enabled = viewMode != m) { Text(m.label) }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (state.api != null) {
+                        OutlinedButton(
+                            onClick = { syncNuNow(state, onConnect = false) },
+                            enabled = state.nuSyncState !is NuSyncUi.Running
+                        ) {
+                            Text(if (state.nuSyncState is NuSyncUi.Running) "Syncing covers…" else "Sync covers")
+                        }
+                    }
+                    if (loggedIn) {
+                        OutlinedButton(onClick = onSync, enabled = !syncing) {
+                            Text(if (syncing) "Syncing…" else "Sync")
+                        }
+                    } else {
+                        OutlinedButton(onClick = onLogin) { Text("Sign in") }
+                    }
+                }
+            }
+            content()
         }
     }
 }
@@ -399,7 +482,7 @@ private fun JpLoginPane(
 
 /** Desktop workspace for Syosetu (bookmarks, discover, series detail, reader, login). */
 @Composable
-fun SyosetuDesktopPane(onSwitchSite: (String) -> Unit) {
+fun SyosetuDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
     val files = LocalFiles.current
     val prefs = LocalPrefs.current
     val scope = rememberCoroutineScope()
@@ -466,6 +549,7 @@ fun SyosetuDesktopPane(onSwitchSite: (String) -> Unit) {
                         saveSyosetuCategories(files, cats)
                         saveSyosetuBookmarks(files, merged)
                     }
+                    if (state.api != null) syncNuNow(state, onConnect = false)
                     notice("Synced ${merged.size} Syosetu bookmarks.")
                 }
             } catch (e: Exception) {
@@ -552,25 +636,26 @@ fun SyosetuDesktopPane(onSwitchSite: (String) -> Unit) {
                 onBack = { detailNcode = null }
             )
 
-            else -> Column(Modifier.fillMaxSize()) {
-                JpSiteTopBar(
-                    activeSite = "syosetu",
-                    tab = tab,
-                    onTab = { tab = it },
-                    viewMode = viewMode,
-                    onViewMode = { m -> viewMode = m; prefs.edit { putString(PREF_JP_VIEW_MODE, m.key) } },
-                    loggedIn = loggedIn,
-                    syncing = syncing,
-                    onSync = { syncBookmarks() },
-                    onLogin = { showLogin = true },
-                    onLogout = {
-                        SiteCookies.clear("https://syosetu.com/")
-                        loggedIn = false
-                        prefs.edit { putBoolean("syosetu_logged_in", false) }
-                        notice("Signed out of Syosetu.")
-                    },
-                    onSwitchSite = onSwitchSite
-                )
+            else -> JpSiteScaffold(
+                state = state,
+                activeSite = "syosetu",
+                siteTitle = "Syosetu",
+                tab = tab,
+                onTab = { tab = it },
+                viewMode = viewMode,
+                onViewMode = { m -> viewMode = m; prefs.edit { putString(PREF_JP_VIEW_MODE, m.key) } },
+                loggedIn = loggedIn,
+                syncing = syncing,
+                onSync = { syncBookmarks() },
+                onLogin = { showLogin = true },
+                onLogout = {
+                    SiteCookies.clear("https://syosetu.com/")
+                    loggedIn = false
+                    prefs.edit { putBoolean("syosetu_logged_in", false) }
+                    notice("Signed out of Syosetu.")
+                },
+                onSwitchSite = onSwitchSite
+            ) {
                 if (tab == 0) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -815,7 +900,7 @@ private fun SyosetuDesktopDetail(
 
 /** Desktop workspace for Kakuyomu (follows, discover, series detail, reader, login). */
 @Composable
-fun KakuyomuDesktopPane(onSwitchSite: (String) -> Unit) {
+fun KakuyomuDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
     val prefs = LocalPrefs.current
     val scope = rememberCoroutineScope()
     val notices = remember { SnackbarHostState() }
@@ -855,6 +940,7 @@ fun KakuyomuDesktopPane(onSwitchSite: (String) -> Unit) {
                     val merged = mergeKakuyomuBookmarks(bookmarks, siteFollows)
                     bookmarks = merged
                     saveKakuyomuBookmarks(prefs, merged)
+                    if (state.api != null) syncNuNow(state, onConnect = false)
                     notice("Synced ${merged.size} Kakuyomu follows (${visitor.name}).")
                 }
             } catch (e: Exception) {
@@ -940,25 +1026,26 @@ fun KakuyomuDesktopPane(onSwitchSite: (String) -> Unit) {
                 onBack = { detailWork = null }
             )
 
-            else -> Column(Modifier.fillMaxSize()) {
-                JpSiteTopBar(
-                    activeSite = "kakuyomu",
-                    tab = tab,
-                    onTab = { tab = it },
-                    viewMode = viewMode,
-                    onViewMode = { m -> viewMode = m; prefs.edit { putString(PREF_JP_VIEW_MODE, m.key) } },
-                    loggedIn = loggedIn,
-                    syncing = syncing,
-                    onSync = { syncFollows() },
-                    onLogin = { showLogin = true },
-                    onLogout = {
-                        SiteCookies.clear("https://kakuyomu.jp/")
-                        loggedIn = false
-                        prefs.edit { putBoolean("kakuyomu_logged_in", false) }
-                        notice("Signed out of Kakuyomu.")
-                    },
-                    onSwitchSite = onSwitchSite
-                )
+            else -> JpSiteScaffold(
+                state = state,
+                activeSite = "kakuyomu",
+                siteTitle = "Kakuyomu",
+                tab = tab,
+                onTab = { tab = it },
+                viewMode = viewMode,
+                onViewMode = { m -> viewMode = m; prefs.edit { putString(PREF_JP_VIEW_MODE, m.key) } },
+                loggedIn = loggedIn,
+                syncing = syncing,
+                onSync = { syncFollows() },
+                onLogin = { showLogin = true },
+                onLogout = {
+                    SiteCookies.clear("https://kakuyomu.jp/")
+                    loggedIn = false
+                    prefs.edit { putBoolean("kakuyomu_logged_in", false) }
+                    notice("Signed out of Kakuyomu.")
+                },
+                onSwitchSite = onSwitchSite
+            ) {
                 if (tab == 0) {
                     OutlinedTextField(
                         value = filterQuery,
@@ -1176,7 +1263,7 @@ private fun saveDesktopAlpBookmarks(prefs: KeyValueStore, items: List<Pair<AlpWo
 
 /** Desktop workspace for AlphaPolis (favorites, discover, series detail, headless-first reader, login). */
 @Composable
-fun AlphaPolisDesktopPane(onSwitchSite: (String) -> Unit) {
+fun AlphaPolisDesktopPane(state: AppState, onSwitchSite: (String) -> Unit) {
     val files = LocalFiles.current
     val prefs = LocalPrefs.current
     val scope = rememberCoroutineScope()
@@ -1233,6 +1320,7 @@ fun AlphaPolisDesktopPane(onSwitchSite: (String) -> Unit) {
                     val merged = res.works.map { w -> w to (oldRp[w.id] ?: 0) }
                     bookmarks = merged
                     saveDesktopAlpBookmarks(prefs, merged)
+                    if (state.api != null) syncNuNow(state, onConnect = false)
                     notice("Synced ${merged.size} AlphaPolis favorites.")
                 }
                 is AlpShelf.LoginRequired -> {
@@ -1320,25 +1408,26 @@ fun AlphaPolisDesktopPane(onSwitchSite: (String) -> Unit) {
                 onBack = { detailWork = null }
             )
 
-            else -> Column(Modifier.fillMaxSize()) {
-                JpSiteTopBar(
-                    activeSite = "alphapolis",
-                    tab = tab,
-                    onTab = { tab = it },
-                    viewMode = viewMode,
-                    onViewMode = { m -> viewMode = m; prefs.edit { putString(PREF_JP_VIEW_MODE, m.key) } },
-                    loggedIn = loggedIn,
-                    syncing = syncing,
-                    onSync = { syncShelf() },
-                    onLogin = { showLogin = true },
-                    onLogout = {
-                        SiteCookies.clear("$ALP_SITE_BASE/")
-                        loggedIn = false
-                        prefs.edit { putBoolean("alphapolis_logged_in", false) }
-                        notice("Signed out of AlphaPolis.")
-                    },
-                    onSwitchSite = onSwitchSite
-                )
+            else -> JpSiteScaffold(
+                state = state,
+                activeSite = "alphapolis",
+                siteTitle = "AlphaPolis",
+                tab = tab,
+                onTab = { tab = it },
+                viewMode = viewMode,
+                onViewMode = { m -> viewMode = m; prefs.edit { putString(PREF_JP_VIEW_MODE, m.key) } },
+                loggedIn = loggedIn,
+                syncing = syncing,
+                onSync = { syncShelf() },
+                onLogin = { showLogin = true },
+                onLogout = {
+                    SiteCookies.clear("$ALP_SITE_BASE/")
+                    loggedIn = false
+                    prefs.edit { putBoolean("alphapolis_logged_in", false) }
+                    notice("Signed out of AlphaPolis.")
+                },
+                onSwitchSite = onSwitchSite
+            ) {
                 if (tab == 0) {
                     OutlinedTextField(
                         value = filterQuery,
