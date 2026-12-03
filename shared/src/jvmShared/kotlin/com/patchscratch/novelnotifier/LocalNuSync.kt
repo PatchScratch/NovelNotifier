@@ -155,12 +155,30 @@ class LocalNuSync(private val home: File, private val prefs: KeyValueStore) {
                 progress("Taking the phone's series pages… $answered of $total")
             }
 
-            // 3. The covers of the series this computer's lists name, where the phone
-            //    has one and this computer lacks it, two at a time. A long-lived phone
-            //    gathers covers for series no list names any more (the rig: 23,772 files
-            //    for 154 series pages); those are not this computer's to take.
-            val listed = loadListSnapshot(home).novelsByList.values.flatten()
-                .map { it.seriesUrl }.filter { it.isNotBlank() }.map { seriesCacheKey(it) }.toSet()
+            // 3. The covers of the series this computer's lists name (NU + JP sites),
+            //    where the phone has one and this computer lacks it, two at a time. A
+            //    long-lived phone gathers covers for series no list names any more (the
+            //    rig: 23,772 files for 154 series pages); those are not taken.
+            val listed = buildSet {
+                loadListSnapshot(home).novelsByList.values.flatten()
+                    .map { it.seriesUrl }.filter { it.isNotBlank() }.forEach { add(seriesCacheKey(it)) }
+                loadSyosetuBookmarks(home).forEach {
+                    add(seriesCacheKey("https://ncode.syosetu.com/${it.ncode.lowercase()}/"))
+                    add(seriesCacheKey("https://novel18.syosetu.com/${it.ncode.lowercase()}/"))
+                }
+                loadKakuyomuBookmarks(prefs).forEach {
+                    add(seriesCacheKey("https://kakuyomu.jp/works/${it.id}"))
+                }
+                prefs.getString("alphapolis_bookmarks", null)?.let { raw ->
+                    runCatching {
+                        val arr = JSONArray(raw)
+                        for (idx in 0 until arr.length()) {
+                            val id = arr.optJSONObject(idx)?.optString("id").orEmpty()
+                            if (id.isNotBlank()) add(seriesCacheKey("https://www.alphapolis.co.jp/novel/$id"))
+                        }
+                    }
+                }
+            }
             val have = NuCacheSync.coverKeys(home).toSet()
             val coverKeys = strings(manifest.optJSONArray("covers")).filter { it in listed && it !in have }
             if (coverKeys.isNotEmpty()) {

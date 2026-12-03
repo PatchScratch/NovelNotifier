@@ -7,13 +7,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -35,8 +43,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.patchscratch.novelnotifier.CoverFiles
+import com.patchscratch.novelnotifier.CoverImage
 import com.patchscratch.novelnotifier.AlpEpisode
 import com.patchscratch.novelnotifier.AlpShelf
 import com.patchscratch.novelnotifier.AlpTocStore
@@ -114,18 +126,161 @@ import org.json.JSONObject
 private const val LOCAL_THIS_COMPUTER_ID = "this-computer"
 private const val ALP_SITE_BASE = "https://www.alphapolis.co.jp"
 private const val ALP_SITE_LOGIN = "https://www.alphapolis.co.jp/login"
+private const val PREF_JP_VIEW_MODE = "jp_view_mode"
+
+/** Display mode for JP site series lists on Desktop (matches Android's Grid / Detailed / List). */
+private enum class JpViewMode(val key: String, val label: String) {
+    GRID("grid", "Grid"),
+    DETAILED("detailed", "Detailed"),
+    LIST("list", "List");
+
+    companion object {
+        fun fromKey(key: String?): JpViewMode = entries.firstOrNull { it.key == key } ?: GRID
+    }
+}
+
+/** One row/tile in a JP site Library or Discover view. */
+private data class JpSeriesCard(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val seriesUrl: String,
+    val coverUrl: String = ""
+)
+
+/** Renders JP site series in [mode]: Grid (with covers), Detailed (row with cover), or List (compact). */
+@Composable
+private fun JpSeriesCollection(
+    items: List<JpSeriesCard>,
+    mode: JpViewMode,
+    onClick: (JpSeriesCard) -> Unit
+) {
+    val files = LocalFiles.current
+    when (mode) {
+        JpViewMode.GRID -> LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 156.dp),
+            contentPadding = PaddingValues(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(items, key = { it.id }) { item ->
+                val coverModel: Any? = CoverFiles.localFile(files, item.seriesUrl)?.takeIf { it.isFile }
+                    ?: item.coverUrl.ifBlank { null }
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { onClick(item) }
+                ) {
+                    Column {
+                        CoverImage(
+                            model = coverModel,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(0.7f)
+                        )
+                        Column(Modifier.padding(8.dp)) {
+                            Text(
+                                item.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (item.subtitle.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    item.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        JpViewMode.DETAILED -> LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(12.dp)
+        ) {
+            items(items, key = { it.id }) { item ->
+                val coverModel: Any? = CoverFiles.localFile(files, item.seriesUrl)?.takeIf { it.isFile }
+                    ?: item.coverUrl.ifBlank { null }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { onClick(item) }
+                        .padding(vertical = 8.dp, horizontal = 8.dp)
+                ) {
+                    CoverImage(
+                        model = coverModel,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(width = 56.dp, height = 80.dp).clip(RoundedCornerShape(6.dp))
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            item.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (item.subtitle.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                item.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider()
+            }
+        }
+
+        JpViewMode.LIST -> LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(12.dp)
+        ) {
+            items(items, key = { it.id }) { item ->
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clickable { onClick(item) }
+                        .padding(vertical = 10.dp, horizontal = 8.dp)
+                ) {
+                    Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (item.subtitle.isNotBlank()) {
+                        Text(
+                            item.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                HorizontalDivider()
+            }
+        }
+    }
+}
 
 /**
  * Shared top bar for the three Japanese site workspaces on Desktop.
  * Uses [SiteSwitcherChips] to jump between Novel Updates, Syosetu, Kakuyomu,
- * AlphaPolis, and This computer's local library, plus Library/Discover tabs
- * and Sign in / Sync actions.
+ * AlphaPolis, and This computer's local library, plus Library/Discover tabs,
+ * Grid/Detailed/List view switcher, and Sign in / Sync actions.
  */
 @Composable
 private fun JpSiteTopBar(
     activeSite: String,
     tab: Int,
     onTab: (Int) -> Unit,
+    viewMode: JpViewMode,
+    onViewMode: (JpViewMode) -> Unit,
     loggedIn: Boolean,
     syncing: Boolean,
     onSync: () -> Unit,
@@ -149,6 +304,10 @@ private fun JpSiteTopBar(
             }
             OutlinedButton(onClick = { onTab(0) }, enabled = tab != 0) { Text("Library") }
             OutlinedButton(onClick = { onTab(1) }, enabled = tab != 1) { Text("Discover") }
+            Spacer(Modifier.width(4.dp))
+            JpViewMode.entries.forEach { m ->
+                OutlinedButton(onClick = { onViewMode(m) }, enabled = viewMode != m) { Text(m.label) }
+            }
             Spacer(Modifier.weight(1f))
             if (loggedIn) {
                 OutlinedButton(onClick = onSync, enabled = !syncing) {
@@ -247,6 +406,7 @@ fun SyosetuDesktopPane(onSwitchSite: (String) -> Unit) {
     val notices = remember { SnackbarHostState() }
 
     var tab by remember { mutableIntStateOf(0) }
+    var viewMode by remember { mutableStateOf(JpViewMode.fromKey(prefs.getString(PREF_JP_VIEW_MODE, null))) }
     var loggedIn by remember { mutableStateOf(prefs.getBoolean("syosetu_logged_in", false)) }
     var syncing by remember { mutableStateOf(false) }
     var bookmarks by remember { mutableStateOf(loadSyosetuBookmarks(files)) }
@@ -397,6 +557,8 @@ fun SyosetuDesktopPane(onSwitchSite: (String) -> Unit) {
                     activeSite = "syosetu",
                     tab = tab,
                     onTab = { tab = it },
+                    viewMode = viewMode,
+                    onViewMode = { m -> viewMode = m; prefs.edit { putString(PREF_JP_VIEW_MODE, m.key) } },
                     loggedIn = loggedIn,
                     syncing = syncing,
                     onSync = { syncBookmarks() },
@@ -460,28 +622,24 @@ fun SyosetuDesktopPane(onSwitchSite: (String) -> Unit) {
                             )
                         }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-                            items(shown, key = { it.ncode }) { b ->
-                                Column(
-                                    Modifier.fillMaxWidth()
-                                        .clickable {
-                                            detailTitle = b.title
-                                            detailNcode = b.ncode
-                                        }
-                                        .padding(vertical = 10.dp, horizontal = 8.dp)
-                                ) {
-                                    Text(b.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    val meta = buildList {
-                                        if (b.category.isNotBlank()) add(b.category)
-                                        if (b.shioriPos > 0) add("しおり ep ${b.shioriPos}")
-                                        if (b.updated.isNotBlank()) add(b.updated)
-                                    }.joinToString(" · ")
-                                    if (meta.isNotBlank()) {
-                                        Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                HorizontalDivider()
+                        val cards = remember(shown) {
+                            shown.map { b ->
+                                val meta = buildList {
+                                    if (b.category.isNotBlank()) add(b.category)
+                                    if (b.shioriPos > 0) add("しおり ep ${b.shioriPos}")
+                                    if (b.updated.isNotBlank()) add(b.updated)
+                                }.joinToString(" · ")
+                                JpSeriesCard(
+                                    id = b.ncode,
+                                    title = b.title,
+                                    subtitle = meta,
+                                    seriesUrl = "https://ncode.syosetu.com/${b.ncode.lowercase()}/"
+                                )
                             }
+                        }
+                        JpSeriesCollection(cards, viewMode) { card ->
+                            detailTitle = card.title
+                            detailNcode = card.id
                         }
                     }
                 } else {
@@ -504,25 +662,19 @@ fun SyosetuDesktopPane(onSwitchSite: (String) -> Unit) {
                     if (discoverBusy) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-                            items(discoverResults, key = { it.ncode }) { n ->
-                                Column(
-                                    Modifier.fillMaxWidth()
-                                        .clickable {
-                                            detailTitle = n.title
-                                            detailNcode = n.ncode
-                                        }
-                                        .padding(vertical = 10.dp, horizontal = 8.dp)
-                                ) {
-                                    Text(n.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        "${n.writer} · ${n.episodeCount} eps · ${n.points} pt",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                HorizontalDivider()
+                        val cards = remember(discoverResults) {
+                            discoverResults.map { n ->
+                                JpSeriesCard(
+                                    id = n.ncode,
+                                    title = n.title,
+                                    subtitle = "${n.writer} · ${n.episodeCount} eps · ${n.points} pt",
+                                    seriesUrl = n.url
+                                )
                             }
+                        }
+                        JpSeriesCollection(cards, viewMode) { card ->
+                            detailTitle = card.title
+                            detailNcode = card.id
                         }
                     }
                 }
@@ -669,6 +821,7 @@ fun KakuyomuDesktopPane(onSwitchSite: (String) -> Unit) {
     val notices = remember { SnackbarHostState() }
 
     var tab by remember { mutableIntStateOf(0) }
+    var viewMode by remember { mutableStateOf(JpViewMode.fromKey(prefs.getString(PREF_JP_VIEW_MODE, null))) }
     var loggedIn by remember { mutableStateOf(prefs.getBoolean("kakuyomu_logged_in", false)) }
     var syncing by remember { mutableStateOf(false) }
     var bookmarks by remember { mutableStateOf(loadKakuyomuBookmarks(prefs)) }
@@ -792,6 +945,8 @@ fun KakuyomuDesktopPane(onSwitchSite: (String) -> Unit) {
                     activeSite = "kakuyomu",
                     tab = tab,
                     onTab = { tab = it },
+                    viewMode = viewMode,
+                    onViewMode = { m -> viewMode = m; prefs.edit { putString(PREF_JP_VIEW_MODE, m.key) } },
                     loggedIn = loggedIn,
                     syncing = syncing,
                     onSync = { syncFollows() },
@@ -827,26 +982,24 @@ fun KakuyomuDesktopPane(onSwitchSite: (String) -> Unit) {
                             )
                         }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-                            items(shown, key = { it.id }) { w ->
-                                Column(
-                                    Modifier.fillMaxWidth()
-                                        .clickable { detailWork = w }
-                                        .padding(vertical = 10.dp, horizontal = 8.dp)
-                                ) {
-                                    Text(w.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    val meta = buildList {
-                                        if (w.author.isNotBlank()) add(w.author)
-                                        if (w.episodeCount > 0) add("${w.episodeCount} eps")
-                                        if (w.readPos > 0) add("read ep ${w.readPos}")
-                                    }.joinToString(" · ")
-                                    if (meta.isNotBlank()) {
-                                        Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                HorizontalDivider()
+                        val byId = remember(shown) { shown.associateBy { it.id } }
+                        val cards = remember(shown) {
+                            shown.map { w ->
+                                val meta = buildList {
+                                    if (w.author.isNotBlank()) add(w.author)
+                                    if (w.episodeCount > 0) add("${w.episodeCount} eps")
+                                    if (w.readPos > 0) add("read ep ${w.readPos}")
+                                }.joinToString(" · ")
+                                JpSeriesCard(
+                                    id = w.id,
+                                    title = w.title,
+                                    subtitle = meta,
+                                    seriesUrl = "https://kakuyomu.jp/works/${w.id}",
+                                    coverUrl = w.coverUrl
+                                )
                             }
                         }
+                        JpSeriesCollection(cards, viewMode) { card -> byId[card.id]?.let { detailWork = it } }
                     }
                 } else {
                     Row(
@@ -868,23 +1021,19 @@ fun KakuyomuDesktopPane(onSwitchSite: (String) -> Unit) {
                     if (discoverBusy) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-                            items(discoverResults, key = { it.id }) { w ->
-                                Column(
-                                    Modifier.fillMaxWidth()
-                                        .clickable { detailWork = w }
-                                        .padding(vertical = 10.dp, horizontal = 8.dp)
-                                ) {
-                                    Text(w.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        "${w.author} · ${w.episodeCount} eps · ${w.points} ★",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                HorizontalDivider()
+                        val byId = remember(discoverResults) { discoverResults.associateBy { it.id } }
+                        val cards = remember(discoverResults) {
+                            discoverResults.map { w ->
+                                JpSeriesCard(
+                                    id = w.id,
+                                    title = w.title,
+                                    subtitle = "${w.author} · ${w.episodeCount} eps · ${w.points} ★",
+                                    seriesUrl = "https://kakuyomu.jp/works/${w.id}",
+                                    coverUrl = w.coverUrl
+                                )
                             }
                         }
+                        JpSeriesCollection(cards, viewMode) { card -> byId[card.id]?.let { detailWork = it } }
                     }
                 }
             }
@@ -1055,6 +1204,7 @@ fun AlphaPolisDesktopPane(onSwitchSite: (String) -> Unit) {
     }
 
     var tab by remember { mutableIntStateOf(0) }
+    var viewMode by remember { mutableStateOf(JpViewMode.fromKey(prefs.getString(PREF_JP_VIEW_MODE, null))) }
     var loggedIn by remember { mutableStateOf(prefs.getBoolean("alphapolis_logged_in", false)) }
     var syncing by remember { mutableStateOf(false) }
     var bookmarks by remember { mutableStateOf(loadDesktopAlpBookmarks(prefs)) }
@@ -1175,6 +1325,8 @@ fun AlphaPolisDesktopPane(onSwitchSite: (String) -> Unit) {
                     activeSite = "alphapolis",
                     tab = tab,
                     onTab = { tab = it },
+                    viewMode = viewMode,
+                    onViewMode = { m -> viewMode = m; prefs.edit { putString(PREF_JP_VIEW_MODE, m.key) } },
                     loggedIn = loggedIn,
                     syncing = syncing,
                     onSync = { syncShelf() },
@@ -1210,26 +1362,24 @@ fun AlphaPolisDesktopPane(onSwitchSite: (String) -> Unit) {
                             )
                         }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-                            items(shown, key = { it.first.id }) { (w, rp) ->
-                                Column(
-                                    Modifier.fillMaxWidth()
-                                        .clickable { detailWork = w }
-                                        .padding(vertical = 10.dp, horizontal = 8.dp)
-                                ) {
-                                    Text(w.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    val meta = buildList {
-                                        if (w.author.isNotBlank()) add(w.author)
-                                        if (w.episodeCount > 0) add("${w.episodeCount} eps")
-                                        if (rp > 0) add("read ep $rp")
-                                    }.joinToString(" · ")
-                                    if (meta.isNotBlank()) {
-                                        Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                HorizontalDivider()
+                        val byId = remember(shown) { shown.associate { it.first.id to it.first } }
+                        val cards = remember(shown) {
+                            shown.map { (w, rp) ->
+                                val meta = buildList {
+                                    if (w.author.isNotBlank()) add(w.author)
+                                    if (w.episodeCount > 0) add("${w.episodeCount} eps")
+                                    if (rp > 0) add("read ep $rp")
+                                }.joinToString(" · ")
+                                JpSeriesCard(
+                                    id = w.id,
+                                    title = w.title,
+                                    subtitle = meta,
+                                    seriesUrl = w.url,
+                                    coverUrl = w.coverUrl
+                                )
                             }
                         }
+                        JpSeriesCollection(cards, viewMode) { card -> byId[card.id]?.let { detailWork = it } }
                     }
                 } else {
                     Row(
@@ -1251,23 +1401,19 @@ fun AlphaPolisDesktopPane(onSwitchSite: (String) -> Unit) {
                     if (discoverBusy) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-                            items(discoverResults, key = { it.id }) { w ->
-                                Column(
-                                    Modifier.fillMaxWidth()
-                                        .clickable { detailWork = w }
-                                        .padding(vertical = 10.dp, horizontal = 8.dp)
-                                ) {
-                                    Text(w.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        "${w.author}${if (w.genre.isNotBlank()) " · ${w.genre}" else ""}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                HorizontalDivider()
+                        val byId = remember(discoverResults) { discoverResults.associateBy { it.id } }
+                        val cards = remember(discoverResults) {
+                            discoverResults.map { w ->
+                                JpSeriesCard(
+                                    id = w.id,
+                                    title = w.title,
+                                    subtitle = "${w.author}${if (w.genre.isNotBlank()) " · ${w.genre}" else ""}",
+                                    seriesUrl = w.url,
+                                    coverUrl = w.coverUrl
+                                )
                             }
                         }
+                        JpSeriesCollection(cards, viewMode) { card -> byId[card.id]?.let { detailWork = it } }
                     }
                 }
             }
