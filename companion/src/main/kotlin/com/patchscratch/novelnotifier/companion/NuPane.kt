@@ -255,18 +255,10 @@ fun NuPane(state: AppState) {
     }
 
     if (showSettings) {
-        NuSettingsSheet(
-            loginState = nu.loginState,
-            rssConnected = nu.rssUrl.isNotBlank(),
-            onLogIn = {
-                showSettings = false
-                router.push(Route.NuLogin)
-            },
-            onLogOut = {
-                nu.onLoggedOut()
-                notice("Logged out of Novel Updates on this computer.")
-            },
-            onDismiss = { showSettings = false }
+        DesktopSettingsDialog(
+            state = state,
+            onDismiss = { showSettings = false },
+            onNuSignIn = { router.push(Route.NuLogin) }
         )
     }
 }

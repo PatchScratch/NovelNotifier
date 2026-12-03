@@ -35,9 +35,11 @@ import com.patchscratch.novelnotifier.SiteCookies
 @Composable
 fun DesktopSettingsDialog(
     state: AppState,
+    onNuSignIn: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val prefs = LocalPrefs.current
+    val nu = state.nuHolders().nu
     var syosetuLoggedIn by remember { mutableStateOf(prefs.getBoolean("syosetu_logged_in", false)) }
     var kakuyomuLoggedIn by remember { mutableStateOf(prefs.getBoolean("kakuyomu_logged_in", false)) }
     var alpLoggedIn by remember { mutableStateOf(prefs.getBoolean("alphapolis_logged_in", false)) }
@@ -112,6 +114,24 @@ fun DesktopSettingsDialog(
                 HorizontalDivider()
 
                 Text("Site sessions", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Novel Updates", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    val nuSignedIn = !nu.loginState.startsWith("Not")
+                    Text(
+                        if (nuSignedIn) "Signed in" else "Signed out",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (nuSignedIn) {
+                        OutlinedButton(onClick = { nu.onLoggedOut() }) { Text("Sign out") }
+                    } else if (onNuSignIn != null) {
+                        OutlinedButton(onClick = { onDismiss(); onNuSignIn() }) { Text("Sign in") }
+                    }
+                }
                 SiteSessionRow("Syosetu", syosetuLoggedIn) {
                     SiteCookies.clear("https://syosetu.com/")
                     prefs.edit { putBoolean("syosetu_logged_in", false) }
