@@ -1,0 +1,9 @@
+NovelNotifier 3.4 — QR pairing, LAN Novel Updates data sync, and Scribble Hub filtering.
+
+• QR pairing for Desktop Companion: Settings → "Desktop companion" → "Pair a desktop" scans the QR code shown by the companion app (or lets you type the code instead). Pair several desktops with one device and revoke any of them under "Paired desktops".
+• Android ↔ Android LAN Novel Updates sync: Settings → "Desktop companion" → "Sync NU data from another device" pulls reading lists, cached series pages, read positions, and covers (including AI-generated covers) directly from another NovelNotifier device on the same Wi-Fi without re-scraping the site.
+• Phone ↔ Desktop Novel Updates data sync: the desktop companion pulls your phone's NU lists, series pages, and covers on connect so it never re-scrapes what the phone already read.
+• Scribble Hub series no longer appear in Novel Updates search results or reading lists.
+• Android 16 LAN service fix: returning to the app automatically restarts the Desktop companion service if Android stopped it in the background.
+• Novel Updates sign-in fix: improved session cookie detection and added an "I've signed in" button on the login screen.
+• Cover sync fix: AI-generated covers sync cleanly without tripping over their provenance marker files.
