@@ -27,21 +27,30 @@ fun LoginWebScreen(
     onCancel: () -> Unit
 ) {
     val page = rememberVisiblePage()
+    fun checkCookies(listener: WebSession.Listener) {
+        page.cookies("https://www.novelupdates.com/") { cookies ->
+            val resolved = cookies?.takeIf { it.contains("wordpress_logged_in") }
+                ?: SiteCookies.get("https://www.novelupdates.com/")
+            if (page.listener === listener && (resolved ?: "").contains("wordpress_logged_in")) {
+                onLoggedIn(resolved ?: "")
+            }
+        }
+    }
+    var activeListener: WebSession.Listener? = null
     DisposableEffect(page) {
         val listener = object : WebSession.Listener {
             override fun onPageFinished(url: String) {
                 // Read on every page finish, as the form's redirects land.
-                page.cookies("https://www.novelupdates.com") { cookies ->
-                    // An answer that arrives after this screen left is nobody's.
-                    if (page.listener === this && (cookies ?: "").contains("wordpress_logged_in")) {
-                        onLoggedIn(cookies ?: "")
-                    }
-                }
+                checkCookies(this)
             }
         }
+        activeListener = listener
         page.listener = listener
         page.load("https://www.novelupdates.com/login/")
-        onDispose { page.listener = null }
+        onDispose {
+            activeListener = null
+            page.listener = null
+        }
     }
     Column(modifier = Modifier.fillMaxSize().screenInsets()) {
         Row(
@@ -55,6 +64,14 @@ fun LoginWebScreen(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f)
             )
+            TextButton(onClick = {
+                val cookies = SiteCookies.get("https://www.novelupdates.com/")
+                if ((cookies ?: "").contains("wordpress_logged_in")) {
+                    onLoggedIn(cookies ?: "")
+                } else {
+                    activeListener?.let { checkCookies(it) }
+                }
+            }) { Text("I've signed in") }
             TextButton(onClick = onCancel) { Text("Cancel") }
         }
         WebPane(page = page, modifier = Modifier.fillMaxSize())
