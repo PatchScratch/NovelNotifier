@@ -797,6 +797,7 @@ private fun SyosetuDesktopDetail(
     var loading by remember(ncode) { mutableStateOf(true) }
     var status by remember(ncode) { mutableStateOf("") }
     var translateMeta by remember(ncode) { mutableStateOf(true) }
+    var coverRev by remember(ncode) { mutableIntStateOf(0) }
 
     fun load(force: Boolean) {
         loading = true
@@ -854,6 +855,7 @@ private fun SyosetuDesktopDetail(
     }
     val nextIdx = episodes.indexOfFirst { it.number > readPos }.takeIf { it >= 0 } ?: 0
 
+    androidx.compose.runtime.key(coverRev) {
     SeriesDetailScreen(
         SeriesDetailState(
             seriesUrl = seriesUrl,
@@ -910,11 +912,13 @@ private fun SyosetuDesktopDetail(
                     title = novel?.title?.ifBlank { fallbackTitle } ?: fallbackTitle,
                     author = novel?.writer.orEmpty(),
                     genre = "",
-                    synopsis = novel?.story.orEmpty()
+                    synopsis = novel?.story.orEmpty(),
+                    onGenerated = { coverRev++ }
                 )
             }
         )
     )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1168,6 +1172,7 @@ private fun KakuyomuDesktopDetail(
     var detail by remember(work.id) { mutableStateOf<KakuyomuWorkDetail?>(null) }
     var loading by remember(work.id) { mutableStateOf(true) }
     var translateMeta by remember(work.id) { mutableStateOf(true) }
+    var coverRev by remember(work.id) { mutableIntStateOf(0) }
 
     fun load(force: Boolean) {
         loading = true
@@ -1202,6 +1207,7 @@ private fun KakuyomuDesktopDetail(
     }
     val nextIdx = (work.readPos).coerceIn(0, maxOf(0, episodes.lastIndex))
 
+    androidx.compose.runtime.key(coverRev) {
     SeriesDetailScreen(
         SeriesDetailState(
             seriesUrl = seriesUrl,
@@ -1249,11 +1255,13 @@ private fun KakuyomuDesktopDetail(
                     title = w.title,
                     author = w.author,
                     genre = w.genre,
-                    synopsis = w.introduction.ifBlank { w.catchphrase }
+                    synopsis = w.introduction.ifBlank { w.catchphrase },
+                    onGenerated = { coverRev++ }
                 )
             }
         )
     )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1563,6 +1571,7 @@ private fun AlphaPolisDesktopDetail(
     var detail by remember(work.id) { mutableStateOf<AlpWorkDetail?>(null) }
     var loading by remember(work.id) { mutableStateOf(true) }
     var translateMeta by remember(work.id) { mutableStateOf(true) }
+    var coverRev by remember(work.id) { mutableIntStateOf(0) }
 
     fun load() {
         loading = true
@@ -1590,6 +1599,7 @@ private fun AlphaPolisDesktopDetail(
     }
     val nextIdx = readPos.coerceIn(0, maxOf(0, ordered.lastIndex))
 
+    androidx.compose.runtime.key(coverRev) {
     SeriesDetailScreen(
         SeriesDetailState(
             seriesUrl = w.url,
@@ -1641,9 +1651,11 @@ private fun AlphaPolisDesktopDetail(
                     title = w.title,
                     author = w.author,
                     genre = w.genre,
-                    synopsis = w.introduction
+                    synopsis = w.introduction,
+                    onGenerated = { coverRev++ }
                 )
             }
         )
     )
+    }
 }
